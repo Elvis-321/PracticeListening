@@ -1,53 +1,82 @@
 package com.example.practicelistening.ui.theme
 
-import android.app.Activity
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
+enum class ThemeVariant(
+    val label: String
+) {
+    LightBlue("Azul cielo"),
+    LightGreen("Verde natural"),
+    LightOrange("Naranja cálido"),
+    DarkPurple("Morado nocturno"),
+    DarkTeal("Verde azulado")
+}
+
+private val LightBlueColorScheme = lightColorScheme(
+    primary = Color(0xFF1565C0),
+    secondary = Color(0xFF42A5F5),
+    tertiary = Color(0xFF00897B),
+    background = Color(0xFFF5F9FF),
+    surface = Color(0xFFF5F9FF),
+    surfaceVariant = Color(0xFFE3F2FD),
+    surfaceContainer = Color(0xFFEAF4FC)
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
+private val LightGreenColorScheme = lightColorScheme(
+    primary = Color(0xFF2E7D32),
+    secondary = Color(0xFF66BB6A),
+    tertiary = Color(0xFF558B2F),
+    background = Color(0xFFF4FBF4),
+    surface = Color(0xFFF4FBF4),
+    surfaceVariant = Color(0xFFE1F0E1),
+    surfaceContainer = Color(0xFFE9F6E9)
+)
 
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+private val LightOrangeColorScheme = lightColorScheme(
+    primary = Color(0xFFE65100),
+    secondary = Color(0xFFFF9800),
+    tertiary = Color(0xFF8D6E63),
+    background = Color(0xFFFFF8F2),
+    surface = Color(0xFFFFF8F2),
+    surfaceVariant = Color(0xFFFFE7D2),
+    surfaceContainer = Color(0xFFFFF0E3)
+)
+
+private val DarkPurpleColorScheme = darkColorScheme(
+    primary = Color(0xFFD0BCFF),
+    secondary = Color(0xFFCCC2DC),
+    tertiary = Color(0xFFEFB8C8),
+    background = Color(0xFF211F26),
+    surface = Color(0xFF211F26),
+    surfaceVariant = Color(0xFF35313D),
+    surfaceContainer = Color(0xFF2B2930)
+)
+
+private val DarkTealColorScheme = darkColorScheme(
+    primary = Color(0xFF80CBC4),
+    secondary = Color(0xFF80DEEA),
+    tertiary = Color(0xFFA5D6A7),
+    background = Color(0xFF1A2524),
+    surface = Color(0xFF1A2524),
+    surfaceVariant = Color(0xFF293B39),
+    surfaceContainer = Color(0xFF22312F)
 )
 
 @Composable
 fun PracticeListeningTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
+    themeVariant: ThemeVariant = ThemeVariant.LightBlue,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+    val colorScheme = when (themeVariant) {
+        ThemeVariant.LightBlue -> LightBlueColorScheme
+        ThemeVariant.LightGreen -> LightGreenColorScheme
+        ThemeVariant.LightOrange -> LightOrangeColorScheme
+        ThemeVariant.DarkPurple -> DarkPurpleColorScheme
+        ThemeVariant.DarkTeal -> DarkTealColorScheme
     }
 
     MaterialTheme(
