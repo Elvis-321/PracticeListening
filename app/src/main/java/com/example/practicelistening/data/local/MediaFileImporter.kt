@@ -12,6 +12,13 @@ import java.io.File
 import java.util.UUID
 
 object MediaFileImporter {
+    fun deleteCopiedFile(context: Context, mediaUri: String) {
+        val mediaDirectory = File(context.filesDir, "media").canonicalFile
+        val file = File(Uri.parse(mediaUri).path.orEmpty()).canonicalFile
+        val isAppMediaFile = file.path.startsWith("${mediaDirectory.path}${File.separator}")
+        if (isAppMediaFile) file.delete()
+    }
+
     suspend fun import(
         context: Context,
         uri: Uri,

@@ -230,6 +230,12 @@ fun PracticeListeningApp(
                     database.listeningContentDao().updateContent(updatedContent)
                 }
             },
+            onDeleteContent = { content ->
+                coroutineScope.launch {
+                    database.listeningContentDao().deleteContent(content)
+                    MediaFileImporter.deleteCopiedFile(context, content.mediaUri)
+                }
+            },
             onContentSelected = { content ->
                 selectedContentId = content.id
                 selectedItem = 1
@@ -257,6 +263,7 @@ private fun NavigationScreen(
     onThemeSelected: (ThemeVariant) -> Unit,
     onAddPractice: () -> Unit,
     onUpdateContent: (ListeningContentEntity) -> Unit,
+    onDeleteContent: (ListeningContentEntity) -> Unit,
     onContentSelected: (ListeningContentEntity) -> Unit,
     contents: List<ListeningContentEntity>,
     selectedContent: ListeningContentEntity?,
@@ -275,6 +282,7 @@ private fun NavigationScreen(
         HomeScreen(
             onAddPractice = onAddPractice,
             onUpdateContent = onUpdateContent,
+            onDeleteContent = onDeleteContent,
             onContentSelected = onContentSelected,
             contents = contents,
             modifier = modifier
@@ -317,11 +325,13 @@ private fun NavigationScreen(
 private fun HomeScreen(
     onAddPractice: () -> Unit,
     onUpdateContent: (ListeningContentEntity) -> Unit,
+    onDeleteContent: (ListeningContentEntity) -> Unit,
     onContentSelected: (ListeningContentEntity) -> Unit,
     contents: List<ListeningContentEntity>,
     modifier: Modifier = Modifier
 ) {
     var contentToEdit by remember { mutableStateOf<ListeningContentEntity?>(null) }
+    var contentToDelete by remember { mutableStateOf<ListeningContentEntity?>(null) }
 
     Column(
         modifier = modifier
@@ -350,6 +360,7 @@ private fun HomeScreen(
                     color = cardColors[index % cardColors.size],
                     level = content.level,
                     onEdit = { contentToEdit = content },
+                    onDelete = { contentToDelete = content },
                     onClick = { onContentSelected(content) }
                 )
             }
@@ -366,6 +377,16 @@ private fun HomeScreen(
             }
         )
     }
+    contentToDelete?.let { content ->
+        DeleteContentDialog(
+            content = content,
+            onDismiss = { contentToDelete = null },
+            onConfirm = {
+                onDeleteContent(content)
+                contentToDelete = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -375,6 +396,7 @@ private fun PracticeCard(
     color: Color,
     level: String?,
     onEdit: () -> Unit,
+    onDelete: () -> Unit,
     onClick: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -428,7 +450,10 @@ private fun PracticeCard(
                     )
                     DropdownMenuItem(
                         text = { Text("Borrar") },
-                        onClick = { menuExpanded = false }
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        }
                     )
                 }
             }
@@ -458,6 +483,44 @@ private fun LevelBadge(level: String?) {
             style = MaterialTheme.typography.labelSmall
         )
     }
+}
+
+@Composable
+private fun DeleteContentDialog(
+    content: ListeningContentEntity,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Eliminar contenido") },
+        text = {
+            Text(
+                "¿Quieres eliminar permanentemente \"${content.title}\"? " +
+                    "También se borrarán sus oraciones y el archivo guardado."
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = Color(0xFFC62828)
+                )
+            ) {
+                Text("Borrar")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = Color(0xFF2E7D32)
+                )
+            ) {
+                Text("Cancelar")
+            }
+        }
+    )
 }
 
 @Composable
