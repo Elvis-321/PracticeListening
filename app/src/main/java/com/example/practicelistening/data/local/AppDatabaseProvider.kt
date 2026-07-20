@@ -2,6 +2,8 @@ package com.example.practicelistening.data.local
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 object AppDatabaseProvider {
     @Volatile
@@ -13,7 +15,43 @@ object AppDatabaseProvider {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "practice_listening.db"
-            ).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .build().also { instance = it }
+        }
+    }
+
+    private val MIGRATION_1_2 = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE listening_contents ADD COLUMN level TEXT"
+            )
+        }
+    }
+
+    private val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE listening_contents_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    title TEXT NOT NULL,
+                    mediaUri TEXT NOT NULL,
+                    mediaType TEXT NOT NULL,
+                    durationMs INTEGER NOT NULL,
+                    level TEXT
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO listening_contents_new
+                    (id, title, mediaUri, mediaType, durationMs, level)
+                SELECT id, title, mediaUri, mediaType, durationMs, level
+                FROM listening_contents
+                """.trimIndent()
+            )
+            db.execSQL("DROP TABLE listening_contents")
+            db.execSQL("ALTER TABLE listening_contents_new RENAME TO listening_contents")
         }
     }
 }

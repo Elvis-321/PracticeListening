@@ -48,7 +48,8 @@ object MediaFileImporter {
                     title = title,
                     mediaUri = copiedFile.toUri().toString(),
                     mediaType = mediaType,
-                    durationMs = durationMs
+                    durationMs = durationMs,
+                    level = null
                 )
             )
             dao.insertSentence(

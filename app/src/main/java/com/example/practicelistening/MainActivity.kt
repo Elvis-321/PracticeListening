@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -35,6 +37,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -64,6 +67,8 @@ import com.example.practicelistening.data.local.AppDatabaseProvider
 import com.example.practicelistening.data.local.ListeningContentEntity
 import com.example.practicelistening.data.local.SentenceEntity
 import com.example.practicelistening.data.local.MediaFileImporter
+import com.example.practicelistening.data.local.ContentLevel
+import com.example.practicelistening.data.local.contentLevelFromValue
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -343,6 +348,7 @@ private fun HomeScreen(
                     title = content.title,
                     description = content.mediaType,
                     color = cardColors[index % cardColors.size],
+                    level = content.level,
                     onEdit = { contentToEdit = content },
                     onClick = { onContentSelected(content) }
                 )
@@ -367,6 +373,7 @@ private fun PracticeCard(
     title: String,
     description: String,
     color: Color,
+    level: String?,
     onEdit: () -> Unit,
     onClick: () -> Unit
 ) {
@@ -389,11 +396,17 @@ private fun PracticeCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = description,
+                Row(
                     modifier = Modifier.padding(top = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    LevelBadge(level = level)
+                }
             }
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
@@ -424,12 +437,40 @@ private fun PracticeCard(
 }
 
 @Composable
+private fun LevelBadge(level: String?) {
+    if (level.isNullOrBlank()) return
+
+    val contentLevel = contentLevelFromValue(level)
+    val badgeColor = when (contentLevel) {
+        ContentLevel.EASY -> Color(0xFF2E7D32)
+        ContentLevel.INTERMEDIATE -> Color(0xFFEF6C00)
+        ContentLevel.HARD -> Color(0xFFC62828)
+    }
+
+    androidx.compose.material3.Surface(
+        color = badgeColor,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+        contentColor = Color.White
+    ) {
+        Text(
+            text = contentLevel.label,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall
+        )
+    }
+}
+
+@Composable
 private fun EditContentDialog(
     content: ListeningContentEntity,
     onDismiss: () -> Unit,
     onSave: (ListeningContentEntity) -> Unit
 ) {
     var editedTitle by remember(content.id) { mutableStateOf(content.title) }
+    var selectedLevel by remember(content.id) {
+        mutableStateOf(content.level?.let(::contentLevelFromValue))
+    }
+    var levelMenuExpanded by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -449,6 +490,25 @@ private fun EditContentDialog(
                     readOnly = true,
                     singleLine = true
                 )
+                Box {
+                    OutlinedButton(onClick = { levelMenuExpanded = true }) {
+                        Text("Nivel: ${selectedLevel?.label ?: "Sin nivel"}")
+                    }
+                    DropdownMenu(
+                        expanded = levelMenuExpanded,
+                        onDismissRequest = { levelMenuExpanded = false }
+                    ) {
+                        ContentLevel.entries.forEach { level ->
+                            DropdownMenuItem(
+                                text = { Text(level.label) },
+                                onClick = {
+                                    selectedLevel = level
+                                    levelMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = content.mediaUri,
                     onValueChange = {},
@@ -469,7 +529,9 @@ private fun EditContentDialog(
             TextButton(
                 onClick = {
                     val title = editedTitle.trim()
-                    if (title.isNotEmpty()) onSave(content.copy(title = title))
+                    if (title.isNotEmpty()) {
+                        onSave(content.copy(title = title, level = selectedLevel?.name))
+                    }
                 },
                 colors = ButtonDefaults.textButtonColors(
                     contentColor = Color(0xFF2E7D32)

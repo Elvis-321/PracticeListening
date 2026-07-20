@@ -10,5 +10,6 @@ data class ListeningContentEntity(
     val title: String,
     val mediaUri: String,
     val mediaType: String,
-    val durationMs: Long
+    val durationMs: Long,
+    val level: String? = null
 )
