@@ -1,18 +1,24 @@
 package com.example.practicelistening
 
 import android.os.Bundle
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
@@ -21,41 +27,50 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.practicelistening.ui.screens.PracticeScreen
 import com.example.practicelistening.ui.screens.SettingsScreen
 import com.example.practicelistening.ui.theme.PracticeListeningTheme
 import com.example.practicelistening.ui.theme.ThemeVariant
+import com.example.practicelistening.data.local.AppDatabaseProvider
+import com.example.practicelistening.data.local.ListeningContentEntity
+import com.example.practicelistening.data.local.SentenceEntity
+import com.example.practicelistening.data.local.MediaFileImporter
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private data class NavigationItem(
     val label: String,
     val icon: ImageVector
-)
-
-private data class PracticeItem(
-    val title: String,
-    val description: String,
-    val color: Color
 )
 
 private val navigationItems = listOf(
@@ -64,17 +79,12 @@ private val navigationItems = listOf(
     NavigationItem("Ajustes", Icons.Default.Settings)
 )
 
-private val demoPractices = listOf(
-    PracticeItem("Un día soleado", "Práctica de comprensión auditiva", Color(0xFFE3F2FD)),
-    PracticeItem("Una mañana en la ciudad", "Conversaciones cotidianas", Color(0xFFE8F5E9)),
-    PracticeItem("El viaje en tren", "Comprensión de diálogos", Color(0xFFFFF3E0)),
-    PracticeItem("Una entrevista de trabajo", "Inglés para situaciones profesionales", Color(0xFFF3E5F5)),
-    PracticeItem("La receta de la abuela", "Vocabulario sobre comida", Color(0xFFFFEBEE)),
-    PracticeItem("Un paseo por el parque", "Descripción de lugares", Color(0xFFE0F2F1)),
-    PracticeItem("Noticias del día", "Comprensión de noticias", Color(0xFFFFF8E1)),
-    PracticeItem("Una llamada importante", "Práctica de conversaciones telefónicas", Color(0xFFEDE7F6)),
-    PracticeItem("El concierto del sábado", "Conversación sobre actividades", Color(0xFFFCE4EC)),
-    PracticeItem("Planes para las vacaciones", "Vocabulario sobre viajes", Color(0xFFE1F5FE))
+private val cardColors = listOf(
+    Color(0xFFE3F2FD),
+    Color(0xFFE8F5E9),
+    Color(0xFFFFF3E0),
+    Color(0xFFF3E5F5),
+    Color(0xFFFFEBEE)
 )
 
 class MainActivity : ComponentActivity() {
@@ -99,6 +109,86 @@ fun PracticeListeningApp(
     onThemeSelected: (ThemeVariant) -> Unit = {}
 ) {
     var selectedItem by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val database = remember { AppDatabaseProvider.getInstance(context) }
+    val contents = database.listeningContentDao()
+        .observeAll()
+        .collectAsState(initial = emptyList())
+    var selectedContentId by remember { mutableStateOf<Long?>(null) }
+    var selectedSentences by remember { mutableStateOf<List<SentenceEntity>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        database.listeningContentDao().getAll().forEach { content ->
+            val normalizedTitle = content.title
+                .substringBeforeLast('.', content.title)
+                .ifBlank { content.title }
+            if (normalizedTitle != content.title) {
+                database.listeningContentDao().updateContent(
+                    content.copy(title = normalizedTitle)
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            val dao = database.listeningContentDao()
+            dao.getAll().forEach { content ->
+                if (dao.getSentences(content.id).isEmpty()) {
+                    val durationMs = content.durationMs.takeIf { it > 0L }
+                        ?: MediaFileImporter.getDurationMs(
+                            context,
+                            Uri.parse(content.mediaUri)
+                        )
+                    if (durationMs != content.durationMs) {
+                        dao.updateContent(content.copy(durationMs = durationMs))
+                    }
+                    dao.insertSentence(
+                        SentenceEntity(
+                            contentId = content.id,
+                            originalText = "",
+                            translatedText = "",
+                            startTimeMs = 0L,
+                            endTimeMs = durationMs,
+                            position = 0
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(selectedContentId) {
+        selectedContentId?.let { contentId ->
+            database.listeningContentDao()
+                .observeSentences(contentId)
+                .collect { selectedSentences = it }
+        }
+    }
+    val coroutineScope = rememberCoroutineScope()
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+
+        coroutineScope.launch {
+            runCatching {
+                MediaFileImporter.import(
+                    context = context,
+                    uri = uri,
+                    dao = database.listeningContentDao()
+                )
+            }.onSuccess {
+                Toast.makeText(context, "Archivo agregado", Toast.LENGTH_SHORT).show()
+            }.onFailure { error ->
+                Toast.makeText(
+                    context,
+                    error.message ?: "No se pudo agregar el archivo",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -127,6 +217,29 @@ fun PracticeListeningApp(
             selectedItem = selectedItem,
             selectedTheme = selectedTheme,
             onThemeSelected = onThemeSelected,
+            onAddPractice = {
+                filePicker.launch(arrayOf("audio/*", "video/*"))
+            },
+            onUpdateContent = { updatedContent ->
+                coroutineScope.launch {
+                    database.listeningContentDao().updateContent(updatedContent)
+                }
+            },
+            onContentSelected = { content ->
+                selectedContentId = content.id
+                selectedItem = 1
+            },
+            contents = contents.value,
+            selectedContent = contents.value.find { it.id == selectedContentId },
+            selectedSentences = selectedSentences,
+            onSplitSentence = { splitTimeMs ->
+                selectedContentId?.let { contentId ->
+                    coroutineScope.launch {
+                        database.listeningContentDao()
+                            .splitSentence(contentId, splitTimeMs)
+                    }
+                }
+            },
             modifier = Modifier.padding(innerPadding)
         )
     }
@@ -137,6 +250,13 @@ private fun NavigationScreen(
     selectedItem: Int,
     selectedTheme: ThemeVariant,
     onThemeSelected: (ThemeVariant) -> Unit,
+    onAddPractice: () -> Unit,
+    onUpdateContent: (ListeningContentEntity) -> Unit,
+    onContentSelected: (ListeningContentEntity) -> Unit,
+    contents: List<ListeningContentEntity>,
+    selectedContent: ListeningContentEntity?,
+    selectedSentences: List<SentenceEntity>,
+    onSplitSentence: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val titles = listOf("Inicio", "Practicar", "Ajustes")
@@ -147,9 +267,20 @@ private fun NavigationScreen(
     )
 
     if (selectedItem == 0) {
-        HomeScreen(modifier)
+        HomeScreen(
+            onAddPractice = onAddPractice,
+            onUpdateContent = onUpdateContent,
+            onContentSelected = onContentSelected,
+            contents = contents,
+            modifier = modifier
+        )
     } else if (selectedItem == 1) {
-        PracticeScreen(modifier)
+        PracticeScreen(
+            content = selectedContent,
+            sentences = selectedSentences,
+            onSplitSentence = onSplitSentence,
+            modifier = modifier
+        )
     } else if (selectedItem == 2) {
         SettingsScreen(
             selectedTheme = selectedTheme,
@@ -178,7 +309,15 @@ private fun NavigationScreen(
 }
 
 @Composable
-private fun HomeScreen(modifier: Modifier = Modifier) {
+private fun HomeScreen(
+    onAddPractice: () -> Unit,
+    onUpdateContent: (ListeningContentEntity) -> Unit,
+    onContentSelected: (ListeningContentEntity) -> Unit,
+    contents: List<ListeningContentEntity>,
+    modifier: Modifier = Modifier
+) {
+    var contentToEdit by remember { mutableStateOf<ListeningContentEntity?>(null) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -189,7 +328,7 @@ private fun HomeScreen(modifier: Modifier = Modifier) {
             text = "Mis prácticas",
             style = MaterialTheme.typography.headlineMedium
         )
-        IconButton(onClick = {}) {
+        IconButton(onClick = onAddPractice) {
             Icon(
                 imageVector = Icons.Default.Add,
                 contentDescription = "Añadir práctica"
@@ -199,23 +338,44 @@ private fun HomeScreen(modifier: Modifier = Modifier) {
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            items(demoPractices) { practice ->
+            itemsIndexed(contents) { index, content ->
                 PracticeCard(
-                    title = practice.title,
-                    description = practice.description,
-                    color = practice.color
+                    title = content.title,
+                    description = content.mediaType,
+                    color = cardColors[index % cardColors.size],
+                    onEdit = { contentToEdit = content },
+                    onClick = { onContentSelected(content) }
                 )
             }
         }
     }
+
+    contentToEdit?.let { content ->
+        EditContentDialog(
+            content = content,
+            onDismiss = { contentToEdit = null },
+            onSave = { updatedContent ->
+                onUpdateContent(updatedContent)
+                contentToEdit = null
+            }
+        )
+    }
 }
 
 @Composable
-private fun PracticeCard(title: String, description: String, color: Color) {
+private fun PracticeCard(
+    title: String,
+    description: String,
+    color: Color,
+    onEdit: () -> Unit,
+    onClick: () -> Unit
+) {
     var menuExpanded by remember { mutableStateOf(false) }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
             containerColor = color,
             contentColor = Color(0xFF1C1B1F)
@@ -248,7 +408,10 @@ private fun PracticeCard(title: String, description: String, color: Color) {
                 ) {
                     DropdownMenuItem(
                         text = { Text("Editar") },
-                        onClick = { menuExpanded = false }
+                        onClick = {
+                            menuExpanded = false
+                            onEdit()
+                        }
                     )
                     DropdownMenuItem(
                         text = { Text("Borrar") },
@@ -258,6 +421,79 @@ private fun PracticeCard(title: String, description: String, color: Color) {
             }
         }
     }
+}
+
+@Composable
+private fun EditContentDialog(
+    content: ListeningContentEntity,
+    onDismiss: () -> Unit,
+    onSave: (ListeningContentEntity) -> Unit
+) {
+    var editedTitle by remember(content.id) { mutableStateOf(content.title) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar contenido") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = editedTitle,
+                    onValueChange = { editedTitle = it },
+                    label = { Text("Título") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = content.mediaType,
+                    onValueChange = {},
+                    label = { Text("Tipo") },
+                    readOnly = true,
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = content.mediaUri,
+                    onValueChange = {},
+                    label = { Text("Ubicación") },
+                    readOnly = true,
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = formatDuration(content.durationMs),
+                    onValueChange = {},
+                    label = { Text("Duración") },
+                    readOnly = true,
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val title = editedTitle.trim()
+                    if (title.isNotEmpty()) onSave(content.copy(title = title))
+                },
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = Color(0xFF2E7D32)
+                )
+            ) {
+                Text("Guardar")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = Color(0xFFC62828)
+                )
+            ) {
+                Text("Descartar")
+            }
+        }
+    )
+}
+
+private fun formatDuration(durationMs: Long): String {
+    val totalSeconds = (durationMs / 1_000).coerceAtLeast(0L)
+    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
 
 @Preview(showBackground = true)

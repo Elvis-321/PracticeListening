@@ -3,13 +3,17 @@ package com.example.practicelistening.ui.components
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.practicelistening.model.TimedSentence
 
@@ -17,22 +21,37 @@ import com.example.practicelistening.model.TimedSentence
 fun TimedSentenceItem(
     sentence: TimedSentence,
     showTranslation: Boolean = true,
+    isActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .then(
+                if (isActive) {
+                    Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                } else {
+                    Modifier
+                }
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Text(
             text = sentence.timestamp,
-            color = MaterialTheme.colorScheme.primary,
+            color = if (isActive) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
             style = MaterialTheme.typography.labelLarge
         )
         Spacer(modifier = Modifier.width(16.dp))
         Column {
             Text(
                 text = sentence.original,
+                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
                 style = MaterialTheme.typography.bodyLarge
             )
             if (showTranslation) {

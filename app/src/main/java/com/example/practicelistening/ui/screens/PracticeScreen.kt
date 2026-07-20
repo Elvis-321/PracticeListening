@@ -1,5 +1,7 @@
 package com.example.practicelistening.ui.screens
 
+import android.media.MediaPlayer
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,12 +13,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
@@ -24,36 +30,157 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.practicelistening.data.local.ListeningContentEntity
+import com.example.practicelistening.data.local.SentenceEntity
 import com.example.practicelistening.model.TimedSentence
 import com.example.practicelistening.ui.components.AudioWaveform
 import com.example.practicelistening.ui.components.TimedSentenceItem
-
-private val demoSentences = listOf(
-    TimedSentence("0:00", "It is a sunny day.", "Es un día soleado."),
-    TimedSentence("0:05", "The sky is completely clear.", "El cielo está completamente despejado."),
-    TimedSentence("0:10", "People are walking through the park.", "Las personas caminan por el parque."),
-    TimedSentence("0:16", "Some children are playing outside.", "Algunos niños están jugando afuera."),
-    TimedSentence("0:22", "It is a perfect day for a picnic.", "Es un día perfecto para un picnic."),
-    TimedSentence("0:28", "A gentle breeze is moving the trees.", "Una brisa suave mueve los árboles."),
-    TimedSentence("0:34", "The weather is warm and comfortable.", "El clima es cálido y agradable."),
-    TimedSentence("0:40", "A family is sitting on the grass.", "Una familia está sentada sobre el césped."),
-    TimedSentence("0:46", "Everyone seems to be enjoying the afternoon.", "Todos parecen estar disfrutando la tarde."),
-    TimedSentence("0:52", "The day ends with a beautiful sunset.", "El día termina con un hermoso atardecer.")
-)
+import com.example.practicelistening.media.WaveformExtractor
+import kotlinx.coroutines.flow.collect
 
 @Composable
-fun PracticeScreen(modifier: Modifier = Modifier) {
+fun PracticeScreen(
+    content: ListeningContentEntity?,
+    sentences: List<SentenceEntity>,
+    onSplitSentence: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
     var menuExpanded by remember { mutableStateOf(false) }
     var showTranslations by remember { mutableStateOf(true) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var isPrepared by remember { mutableStateOf(false) }
+    var currentPositionMs by remember { mutableLongStateOf(0L) }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    var waveformAmplitudes by remember { mutableStateOf<List<Float>>(emptyList()) }
+    var waveformProcessedUntilMs by remember { mutableLongStateOf(0L) }
+    var waveformWindowMs by remember { mutableLongStateOf(DEFAULT_WAVEFORM_WINDOW_MS) }
+    val context = LocalContext.current
+    val displaySentences = sentences.map { sentence ->
+        TimedSentence(
+            timestamp = formatTimestamp(sentence.startTimeMs),
+            original = sentence.originalText,
+            translation = sentence.translatedText,
+            startTimeMs = sentence.startTimeMs,
+            endTimeMs = sentence.endTimeMs
+        )
+    }
+    val activeSentenceIndex = displaySentences.indexOfFirst { sentence ->
+        currentPositionMs >= sentence.startTimeMs &&
+            currentPositionMs < sentence.endTimeMs
+    }
+    val sentenceListState = rememberLazyListState()
+
+    DisposableEffect(content?.mediaUri) {
+        isPlaying = false
+        isPrepared = false
+        currentPositionMs = 0L
+        durationMs = 0L
+        player?.release()
+        player = null
+
+        val newPlayer = content?.mediaUri?.let { mediaUri ->
+            MediaPlayer().apply {
+                setOnPreparedListener { mediaPlayer ->
+                    durationMs = mediaPlayer.duration.toLong()
+                    isPrepared = true
+                }
+                setOnCompletionListener {
+                    currentPositionMs = durationMs
+                    isPlaying = false
+                }
+                setOnErrorListener { _, _, _ ->
+                    isPrepared = false
+                    isPlaying = false
+                    true
+                }
+                try {
+                    setDataSource(context, Uri.parse(mediaUri))
+                    prepareAsync()
+                } catch (_: Exception) {
+                    isPrepared = false
+                }
+            }
+        }
+        player = newPlayer
+
+        onDispose {
+            newPlayer?.release()
+            if (player === newPlayer) player = null
+            isPlaying = false
+            isPrepared = false
+        }
+    }
+
+    LaunchedEffect(isPlaying, isPrepared) {
+        while (isPlaying && isPrepared) {
+            withFrameNanos {
+                player?.let { mediaPlayer ->
+                    currentPositionMs = mediaPlayer.currentPosition.toLong()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(activeSentenceIndex) {
+        if (activeSentenceIndex >= 0) {
+            sentenceListState.animateScrollToItem(activeSentenceIndex)
+        }
+    }
+
+    LaunchedEffect(content?.mediaUri) {
+        waveformAmplitudes = emptyList()
+        waveformProcessedUntilMs = 0L
+        waveformWindowMs = DEFAULT_WAVEFORM_WINDOW_MS
+        content?.mediaUri?.let { mediaUri ->
+            WaveformExtractor(context)
+                .extract(Uri.parse(mediaUri))
+                .collect { chunk ->
+                    waveformAmplitudes += chunk.amplitudes
+                    waveformProcessedUntilMs = chunk.processedUntilMs
+                }
+        }
+    }
+
+    val windowStartMs = (currentPositionMs / waveformWindowMs) * waveformWindowMs
+    val effectiveWaveformDurationMs = maxOf(durationMs, waveformProcessedUntilMs, 1L)
+    val visibleStartIndex = (
+        windowStartMs.toDouble() / effectiveWaveformDurationMs * waveformAmplitudes.size
+    ).toInt().coerceIn(0, waveformAmplitudes.size)
+    val visibleEndIndex = (
+        (windowStartMs + waveformWindowMs).toDouble() /
+            effectiveWaveformDurationMs * waveformAmplitudes.size
+    ).toInt().coerceIn(visibleStartIndex, waveformAmplitudes.size)
+    val visibleWaveform = waveformAmplitudes.subList(visibleStartIndex, visibleEndIndex)
+    val visibleWindowDurationMs = if (durationMs in 1 until waveformWindowMs) {
+        durationMs
+    } else {
+        waveformWindowMs
+    }
+    val cursorProgress = (
+        (currentPositionMs - windowStartMs).toFloat() / visibleWindowDurationMs
+    ).coerceIn(0f, 1f)
+    val intervalMarkers = sentences
+        .flatMap { sentence -> listOf(sentence.startTimeMs, sentence.endTimeMs) }
+        .map { timeMs ->
+            (timeMs - windowStartMs).toFloat() / visibleWindowDurationMs
+        }
+        .filter { it in 0f..1f }
 
     Column(
         modifier = modifier
@@ -68,7 +195,7 @@ fun PracticeScreen(modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "Un día soleado",
+                text = content?.title ?: "Selecciona una práctica",
                 style = MaterialTheme.typography.headlineSmall
             )
             Box(
@@ -97,7 +224,26 @@ fun PracticeScreen(modifier: Modifier = Modifier) {
         }
         AudioWaveform(
             modifier = Modifier.padding(vertical = 16.dp),
-            color = MaterialTheme.colorScheme.primary
+            color = MaterialTheme.colorScheme.primary,
+            amplitudes = visibleWaveform,
+            cursorProgress = if (isPrepared) cursorProgress else null,
+            windowDurationMs = waveformWindowMs,
+            intervalMarkers = intervalMarkers,
+            intervalColor = MaterialTheme.colorScheme.tertiary,
+            onZoomChange = { newWindowDuration ->
+                waveformWindowMs = newWindowDuration.coerceAtMost(
+                    durationMs.coerceAtLeast(DEFAULT_WAVEFORM_WINDOW_MS)
+                )
+            }
+        )
+        AudioProgress(
+            currentPositionMs = currentPositionMs,
+            durationMs = durationMs,
+            enabled = isPrepared,
+            onPositionChange = { currentPositionMs = it },
+            onPositionChangeFinished = {
+                player?.seekTo(currentPositionMs.toInt())
+            }
         )
         Row(
             modifier = Modifier
@@ -110,42 +256,125 @@ fun PracticeScreen(modifier: Modifier = Modifier) {
                 text = "Oraciones",
                 style = MaterialTheme.typography.titleMedium
             )
-            IconButton(onClick = { showTranslations = !showTranslations }) {
-                Icon(
-                    imageVector = if (showTranslations) {
-                        Icons.Default.Visibility
-                    } else {
-                        Icons.Default.VisibilityOff
-                    },
-                    contentDescription = if (showTranslations) {
-                        "Ocultar traducciones"
-                    } else {
-                        "Mostrar traducciones"
-                    }
-                )
+            Row {
+                IconButton(onClick = { showTranslations = !showTranslations }) {
+                    Icon(
+                        imageVector = if (showTranslations) {
+                            Icons.Default.Visibility
+                        } else {
+                            Icons.Default.VisibilityOff
+                        },
+                        contentDescription = if (showTranslations) {
+                            "Ocultar traducciones"
+                        } else {
+                            "Mostrar traducciones"
+                        }
+                    )
+                }
+                IconButton(onClick = { onSplitSentence(currentPositionMs) }) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Añadir oración"
+                    )
+                }
+                IconButton(onClick = {}) {
+                    Icon(
+                        imageVector = Icons.Default.TextFields,
+                        contentDescription = "Transcribir audio"
+                    )
+                }
+                IconButton(onClick = {}) {
+                    Icon(
+                        imageVector = Icons.Default.Translate,
+                        contentDescription = "Traducir oraciones"
+                    )
+                }
             }
         }
         LazyColumn(
             modifier = Modifier.weight(1f),
+            state = sentenceListState,
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            items(demoSentences) { sentence ->
+            items(displaySentences) { sentence ->
                 TimedSentenceItem(
                     sentence = sentence,
-                    showTranslation = showTranslations
+                    showTranslation = showTranslations,
+                    isActive = sentence == displaySentences.getOrNull(activeSentenceIndex)
                 )
             }
         }
         PlaybackControls(
+            isPlaying = isPlaying,
+            enabled = isPrepared,
+            onPlayPause = {
+                player?.let { mediaPlayer ->
+                    if (mediaPlayer.isPlaying) {
+                        mediaPlayer.pause()
+                        isPlaying = false
+                    } else if (isPrepared) {
+                        mediaPlayer.start()
+                        isPlaying = true
+                    }
+                }
+            },
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
         )
     }
 }
 
 @Composable
-private fun PlaybackControls(modifier: Modifier = Modifier) {
-    var isPlaying by remember { mutableStateOf(false) }
+private fun AudioProgress(
+    currentPositionMs: Long,
+    durationMs: Long,
+    enabled: Boolean,
+    onPositionChange: (Long) -> Unit,
+    onPositionChangeFinished: () -> Unit
+) {
+    val maximum = durationMs.coerceAtLeast(1L)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Slider(
+            value = currentPositionMs.coerceIn(0L, maximum).toFloat(),
+            onValueChange = { onPositionChange(it.toLong()) },
+            onValueChangeFinished = onPositionChangeFinished,
+            valueRange = 0f..maximum.toFloat(),
+            enabled = enabled
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = formatAudioTime(currentPositionMs),
+                style = MaterialTheme.typography.labelSmall
+            )
+            Text(
+                text = formatAudioTime(durationMs),
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+    }
+}
 
+private fun formatTimestamp(timeMs: Long): String {
+    val totalSeconds = timeMs / 1_000
+    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
+}
+
+private fun formatAudioTime(timeMs: Long): String {
+    val totalSeconds = (timeMs / 1_000).coerceAtLeast(0L)
+    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
+}
+
+private const val DEFAULT_WAVEFORM_WINDOW_MS = 10_000L
+
+@Composable
+private fun PlaybackControls(
+    isPlaying: Boolean,
+    enabled: Boolean,
+    onPlayPause: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Row(
         modifier = modifier.wrapContentWidth(),
         horizontalArrangement = Arrangement.Center,
@@ -161,7 +390,8 @@ private fun PlaybackControls(modifier: Modifier = Modifier) {
             )
         }
         IconButton(
-            onClick = { isPlaying = !isPlaying },
+            onClick = onPlayPause,
+            enabled = enabled,
             modifier = Modifier.size(67.dp)
         ) {
             Icon(
