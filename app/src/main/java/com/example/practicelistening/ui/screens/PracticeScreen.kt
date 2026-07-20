@@ -15,12 +15,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Visibility
@@ -44,6 +46,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.practicelistening.data.local.ListeningContentEntity
 import com.example.practicelistening.data.local.SentenceEntity
@@ -58,10 +61,13 @@ fun PracticeScreen(
     content: ListeningContentEntity?,
     sentences: List<SentenceEntity>,
     onSplitSentence: (Long) -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     var showTranslations by remember { mutableStateOf(true) }
+    var previousButtonShowsStop by remember { mutableStateOf(false) }
+    var nextButtonShowsStop by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var isPrepared by remember { mutableStateOf(false) }
     var currentPositionMs by remember { mutableLongStateOf(0L) }
@@ -196,21 +202,33 @@ fun PracticeScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp),
+            .padding(5.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp),
-            contentAlignment = Alignment.Center
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            IconButton(
+                onClick = onBack,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Volver a inicio"
+                )
+            }
             Text(
                 text = content?.title ?: "Selecciona una práctica",
-                style = MaterialTheme.typography.headlineSmall
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                textAlign = TextAlign.Center
             )
             Box(
-                modifier = Modifier.align(Alignment.CenterEnd)
+                modifier = Modifier
             ) {
                 IconButton(onClick = { menuExpanded = true }) {
                     Icon(
@@ -322,6 +340,8 @@ fun PracticeScreen(
         PlaybackControls(
             isPlaying = isPlaying,
             enabled = isPrepared,
+            previousButtonShowsStop = previousButtonShowsStop,
+            nextButtonShowsStop = nextButtonShowsStop,
             onPlayPause = {
                 player?.let { mediaPlayer ->
                     if (mediaPlayer.isPlaying) {
@@ -332,6 +352,12 @@ fun PracticeScreen(
                         isPlaying = true
                     }
                 }
+            },
+            onPreviousClick = {
+                previousButtonShowsStop = !previousButtonShowsStop
+            },
+            onNextClick = {
+                nextButtonShowsStop = !nextButtonShowsStop
             },
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
         )
@@ -387,7 +413,11 @@ private const val DEFAULT_WAVEFORM_WINDOW_MS = 10_000L
 private fun PlaybackControls(
     isPlaying: Boolean,
     enabled: Boolean,
+    previousButtonShowsStop: Boolean,
+    nextButtonShowsStop: Boolean,
     onPlayPause: () -> Unit,
+    onPreviousClick: () -> Unit,
+    onNextClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -396,12 +426,21 @@ private fun PlaybackControls(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
-            onClick = {},
+            onClick = onPreviousClick,
             modifier = Modifier.size(56.dp)
         ) {
             Icon(
-                imageVector = Icons.Default.SkipPrevious,
-                contentDescription = "Oración anterior"
+                imageVector = if (previousButtonShowsStop) {
+                    Icons.Default.Stop
+                } else {
+                    Icons.Default.SkipPrevious
+                },
+                contentDescription = if (previousButtonShowsStop) {
+                    "Detener pista anterior"
+                } else {
+                    "Oración anterior"
+                },
+                modifier = Modifier.size(32.dp)
             )
         }
         IconButton(
@@ -415,16 +454,26 @@ private fun PlaybackControls(
                 } else {
                     Icons.Default.PlayArrow
                 },
-                contentDescription = if (isPlaying) "Pausar" else "Reproducir"
+                contentDescription = if (isPlaying) "Pausar" else "Reproducir",
+                modifier = Modifier.size(42.dp)
             )
         }
         IconButton(
-            onClick = {},
+            onClick = onNextClick,
             modifier = Modifier.size(56.dp)
         ) {
             Icon(
-                imageVector = Icons.Default.SkipNext,
-                contentDescription = "Oración siguiente"
+                imageVector = if (nextButtonShowsStop) {
+                    Icons.Default.Stop
+                } else {
+                    Icons.Default.SkipNext
+                },
+                contentDescription = if (nextButtonShowsStop) {
+                    "Detener pista siguiente"
+                } else {
+                    "Oración siguiente"
+                },
+                modifier = Modifier.size(32.dp)
             )
         }
     }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -251,6 +252,7 @@ fun PracticeListeningApp(
                     }
                 }
             },
+            onBackFromPractice = { selectedItem = 0 },
             modifier = Modifier.padding(innerPadding)
         )
     }
@@ -269,6 +271,7 @@ private fun NavigationScreen(
     selectedContent: ListeningContentEntity?,
     selectedSentences: List<SentenceEntity>,
     onSplitSentence: (Long) -> Unit,
+    onBackFromPractice: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val titles = listOf("Inicio", "Practicar", "Ajustes")
@@ -292,6 +295,7 @@ private fun NavigationScreen(
             content = selectedContent,
             sentences = selectedSentences,
             onSplitSentence = onSplitSentence,
+            onBack = onBackFromPractice,
             modifier = modifier
         )
     } else if (selectedItem == 2) {
