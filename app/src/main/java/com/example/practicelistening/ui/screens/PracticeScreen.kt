@@ -70,6 +70,7 @@ fun PracticeScreen(
     var waveformAmplitudes by remember { mutableStateOf<List<Float>>(emptyList()) }
     var waveformProcessedUntilMs by remember { mutableLongStateOf(0L) }
     var waveformWindowMs by remember { mutableLongStateOf(DEFAULT_WAVEFORM_WINDOW_MS) }
+    var waveformWindowStartMs by remember { mutableLongStateOf(0L) }
     val context = LocalContext.current
     val displaySentences = sentences.map { sentence ->
         TimedSentence(
@@ -143,10 +144,19 @@ fun PracticeScreen(
         }
     }
 
+    LaunchedEffect(currentPositionMs, waveformWindowMs) {
+        val windowEndMs = waveformWindowStartMs + waveformWindowMs
+        if (currentPositionMs < waveformWindowStartMs || currentPositionMs > windowEndMs) {
+            waveformWindowStartMs = (currentPositionMs - waveformWindowMs / 2)
+                .coerceIn(0L, (durationMs - waveformWindowMs).coerceAtLeast(0L))
+        }
+    }
+
     LaunchedEffect(content?.mediaUri) {
         waveformAmplitudes = emptyList()
         waveformProcessedUntilMs = 0L
         waveformWindowMs = DEFAULT_WAVEFORM_WINDOW_MS
+        waveformWindowStartMs = 0L
         content?.mediaUri?.let { mediaUri ->
             WaveformExtractor(context)
                 .extract(Uri.parse(mediaUri))
@@ -157,7 +167,8 @@ fun PracticeScreen(
         }
     }
 
-    val windowStartMs = (currentPositionMs / waveformWindowMs) * waveformWindowMs
+    val maximumWindowStartMs = (durationMs - waveformWindowMs).coerceAtLeast(0L)
+    val windowStartMs = waveformWindowStartMs.coerceIn(0L, maximumWindowStartMs)
     val effectiveWaveformDurationMs = maxOf(durationMs, waveformProcessedUntilMs, 1L)
     val visibleStartIndex = (
         windowStartMs.toDouble() / effectiveWaveformDurationMs * waveformAmplitudes.size
@@ -227,13 +238,17 @@ fun PracticeScreen(
             color = MaterialTheme.colorScheme.primary,
             amplitudes = visibleWaveform,
             cursorProgress = if (isPrepared) cursorProgress else null,
+            windowStartMs = windowStartMs,
             windowDurationMs = waveformWindowMs,
             intervalMarkers = intervalMarkers,
             intervalColor = MaterialTheme.colorScheme.tertiary,
             onZoomChange = { newWindowDuration ->
-                waveformWindowMs = newWindowDuration.coerceAtMost(
+                val boundedWindow = newWindowDuration.coerceAtMost(
                     durationMs.coerceAtLeast(DEFAULT_WAVEFORM_WINDOW_MS)
                 )
+                waveformWindowMs = boundedWindow
+                waveformWindowStartMs = (currentPositionMs - boundedWindow / 2)
+                    .coerceIn(0L, (durationMs - boundedWindow).coerceAtLeast(0L))
             }
         )
         AudioProgress(
