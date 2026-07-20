@@ -1,6 +1,7 @@
 package com.example.practicelistening.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -10,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 @Composable
 fun AudioWaveform(
@@ -28,6 +30,11 @@ fun AudioWaveform(
         modifier = modifier
             .fillMaxWidth()
             .height(96.dp)
+            .border(
+                width = 1.dp,
+                color = color.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(8.dp)
+            )
             .pointerInput(windowDurationMs) {
                 detectTransformGestures { _, _, zoom, _ ->
                     if (zoom != 1f) {
