@@ -1,0 +1,37 @@
+package com.example.practicelistening.data.repository
+
+import com.example.practicelistening.data.local.ListeningContentDao
+import com.example.practicelistening.data.local.ListeningContentEntity
+import com.example.practicelistening.data.local.SentenceEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+
+data class PracticeContent(
+    val content: ListeningContentEntity?,
+    val sentences: List<SentenceEntity>
+)
+
+class PracticeRepository(
+    private val dao: ListeningContentDao
+) {
+    fun observePractice(contentId: Long): Flow<PracticeContent> = combine(
+        dao.observeContent(contentId),
+        dao.observeSentences(contentId)
+    ) { content, sentences ->
+        PracticeContent(
+            content = content,
+            sentences = sentences.sortedWith(SENTENCE_ORDER)
+        )
+    }
+
+    suspend fun splitSentence(contentId: Long, splitTimeMs: Long): Boolean {
+        return dao.splitSentence(contentId, splitTimeMs)
+    }
+
+    private companion object {
+        val SENTENCE_ORDER = compareBy<SentenceEntity> { it.startTimeMs }
+            .thenBy { it.endTimeMs }
+            .thenBy { it.position }
+            .thenBy { it.id }
+    }
+}

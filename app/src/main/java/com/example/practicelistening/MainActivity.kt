@@ -1,5 +1,6 @@
 package com.example.practicelistening
 
+import android.app.Application
 import android.os.Bundle
 import android.net.Uri
 import android.widget.Toast
@@ -53,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -70,6 +72,11 @@ import com.example.practicelistening.data.local.SentenceEntity
 import com.example.practicelistening.data.local.MediaFileImporter
 import com.example.practicelistening.data.local.ContentLevel
 import com.example.practicelistening.data.local.contentLevelFromValue
+import com.example.practicelistening.data.repository.PracticeRepository
+import com.example.practicelistening.ui.practice.PracticeAction
+import com.example.practicelistening.ui.practice.PracticeUiState
+import com.example.practicelistening.ui.practice.PracticeViewModel
+import com.example.practicelistening.ui.practice.PracticeViewModelFactory
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -120,8 +127,19 @@ fun PracticeListeningApp(
     val contents = database.listeningContentDao()
         .observeAll()
         .collectAsState(initial = emptyList())
-    var selectedContentId by remember { mutableStateOf<Long?>(null) }
-    var selectedSentences by remember { mutableStateOf<List<SentenceEntity>>(emptyList()) }
+    val practiceRepository = remember(database) {
+        PracticeRepository(database.listeningContentDao())
+    }
+    val practiceViewModelFactory = remember(practiceRepository) {
+        PracticeViewModelFactory(
+            application = context.applicationContext as Application,
+            repository = practiceRepository
+        )
+    }
+    val practiceViewModel: PracticeViewModel = viewModel(
+        factory = practiceViewModelFactory
+    )
+    val practiceState by practiceViewModel.uiState.collectAsState()
 
     LaunchedEffect(Unit) {
         database.listeningContentDao().getAll().forEach { content ->
@@ -164,13 +182,6 @@ fun PracticeListeningApp(
         }
     }
 
-    LaunchedEffect(selectedContentId) {
-        selectedContentId?.let { contentId ->
-            database.listeningContentDao()
-                .observeSentences(contentId)
-                .collect { selectedSentences = it }
-        }
-    }
     val coroutineScope = rememberCoroutineScope()
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -206,7 +217,12 @@ fun PracticeListeningApp(
                 navigationItems.forEachIndexed { index, item ->
                     NavigationBarItem(
                         selected = selectedItem == index,
-                        onClick = { selectedItem = index },
+                        onClick = {
+                            if (selectedItem == 1 && index != 1) {
+                                practiceViewModel.onAction(PracticeAction.Pause)
+                            }
+                            selectedItem = index
+                        },
                         icon = {
                             Icon(
                                 imageVector = item.icon,
@@ -238,21 +254,16 @@ fun PracticeListeningApp(
                 }
             },
             onContentSelected = { content ->
-                selectedContentId = content.id
+                practiceViewModel.selectContent(content)
                 selectedItem = 1
             },
             contents = contents.value,
-            selectedContent = contents.value.find { it.id == selectedContentId },
-            selectedSentences = selectedSentences,
-            onSplitSentence = { splitTimeMs ->
-                selectedContentId?.let { contentId ->
-                    coroutineScope.launch {
-                        database.listeningContentDao()
-                            .splitSentence(contentId, splitTimeMs)
-                    }
-                }
+            practiceState = practiceState,
+            onPracticeAction = practiceViewModel::onAction,
+            onBackFromPractice = {
+                practiceViewModel.onAction(PracticeAction.Pause)
+                selectedItem = 0
             },
-            onBackFromPractice = { selectedItem = 0 },
             modifier = Modifier.padding(innerPadding)
         )
     }
@@ -268,9 +279,8 @@ private fun NavigationScreen(
     onDeleteContent: (ListeningContentEntity) -> Unit,
     onContentSelected: (ListeningContentEntity) -> Unit,
     contents: List<ListeningContentEntity>,
-    selectedContent: ListeningContentEntity?,
-    selectedSentences: List<SentenceEntity>,
-    onSplitSentence: (Long) -> Unit,
+    practiceState: PracticeUiState,
+    onPracticeAction: (PracticeAction) -> Unit,
     onBackFromPractice: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -292,9 +302,8 @@ private fun NavigationScreen(
         )
     } else if (selectedItem == 1) {
         PracticeScreen(
-            content = selectedContent,
-            sentences = selectedSentences,
-            onSplitSentence = onSplitSentence,
+            state = practiceState,
+            onAction = onPracticeAction,
             onBack = onBackFromPractice,
             modifier = modifier
         )

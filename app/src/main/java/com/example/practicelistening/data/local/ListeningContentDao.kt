@@ -17,6 +17,9 @@ interface ListeningContentDao {
     @Query("SELECT * FROM listening_contents")
     suspend fun getAll(): List<ListeningContentEntity>
 
+    @Query("SELECT * FROM listening_contents WHERE id = :contentId LIMIT 1")
+    fun observeContent(contentId: Long): Flow<ListeningContentEntity?>
+
     @Query("SELECT * FROM sentences WHERE contentId = :contentId ORDER BY position")
     fun observeSentences(contentId: Long): Flow<List<SentenceEntity>>
 
