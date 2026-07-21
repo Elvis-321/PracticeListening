@@ -46,9 +46,12 @@ import androidx.compose.ui.unit.dp
 import com.example.practicelistening.model.TimedSentence
 import com.example.practicelistening.ui.components.AudioWaveform
 import com.example.practicelistening.ui.components.TimedSentenceItem
+import com.example.practicelistening.ui.components.WaveformMarker
+import com.example.practicelistening.ui.components.WaveformMarkerType
 import com.example.practicelistening.ui.practice.NavigationButton
 import com.example.practicelistening.ui.practice.PracticeAction
 import com.example.practicelistening.ui.practice.PracticeUiState
+import com.example.practicelistening.ui.practice.WaveformMarkerSelection
 
 @Composable
 fun PracticeScreen(
@@ -108,6 +111,48 @@ fun PracticeScreen(
             (timeMs - windowStartMs).toFloat() / visibleWindowDurationMs
         }
         .filter { it in 0f..1f }
+    val markerSelections = buildMap<String, WaveformMarkerSelection> {
+        state.sentences.zipWithNext().forEach { (leftSentence, rightSentence) ->
+            val marker = WaveformMarkerSelection.SentenceBoundary(
+                leftSentenceId = leftSentence.id,
+                rightSentenceId = rightSentence.id
+            )
+            put(boundaryMarkerId(leftSentence.id, rightSentence.id), marker)
+        }
+        put(PLAYBACK_CURSOR_MARKER_ID, WaveformMarkerSelection.PlaybackCursor)
+    }
+    val interactiveMarkers = buildList {
+        state.sentences.zipWithNext().forEach { (leftSentence, rightSentence) ->
+            val progress = (
+                leftSentence.endTimeMs - windowStartMs
+            ).toFloat() / visibleWindowDurationMs
+            if (progress in 0f..1f) {
+                val selection = WaveformMarkerSelection.SentenceBoundary(
+                    leftSentenceId = leftSentence.id,
+                    rightSentenceId = rightSentence.id
+                )
+                add(
+                    WaveformMarker(
+                        id = boundaryMarkerId(leftSentence.id, rightSentence.id),
+                        progress = progress,
+                        type = WaveformMarkerType.SentenceBoundary,
+                        isSelected = state.selectedWaveformMarker == selection
+                    )
+                )
+            }
+        }
+        if (state.isPrepared && cursorProgress in 0f..1f) {
+            add(
+                WaveformMarker(
+                    id = PLAYBACK_CURSOR_MARKER_ID,
+                    progress = cursorProgress,
+                    type = WaveformMarkerType.PlaybackCursor,
+                    isSelected = state.selectedWaveformMarker ==
+                        WaveformMarkerSelection.PlaybackCursor
+                )
+            )
+        }
+    }
 
     Column(
         modifier = modifier
@@ -131,8 +176,20 @@ fun PracticeScreen(
             windowDurationMs = state.waveformWindowMs,
             intervalMarkers = intervalMarkers,
             intervalColor = MaterialTheme.colorScheme.tertiary,
+            interactiveMarkers = interactiveMarkers,
             onZoomChange = {
                 onAction(PracticeAction.ChangeWaveformZoom(it))
+            },
+            onMarkerSelected = { markerId ->
+                markerSelections[markerId]?.let { marker ->
+                    onAction(PracticeAction.SelectWaveformMarker(marker))
+                }
+            },
+            onMarkerDragged = { _, pointerFraction ->
+                onAction(PracticeAction.DragWaveformMarker(pointerFraction))
+            },
+            onMarkerDragFinished = {
+                onAction(PracticeAction.CommitWaveformMarkerDrag)
             }
         )
         AudioProgress(
@@ -337,6 +394,12 @@ private fun formatAudioTime(timeMs: Long): String {
     val totalSeconds = (timeMs / 1_000).coerceAtLeast(0L)
     return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
+
+private fun boundaryMarkerId(leftSentenceId: Long, rightSentenceId: Long): String {
+    return "boundary:$leftSentenceId:$rightSentenceId"
+}
+
+private const val PLAYBACK_CURSOR_MARKER_ID = "playback_cursor"
 
 @Composable
 private fun PlaybackControls(

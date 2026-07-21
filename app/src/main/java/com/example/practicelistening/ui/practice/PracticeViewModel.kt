@@ -15,12 +15,15 @@ import com.example.practicelistening.media.WaveformExtractor
 import com.example.practicelistening.media.WaveformFileStore
 import java.io.File
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.roundToLong
 
 class PracticeViewModel(
     application: Application,
@@ -37,6 +40,10 @@ class PracticeViewModel(
     private var navigationButton: NavigationButton? = null
     private var isUserSeeking = false
     private var resumeAfterUserSeek = false
+    private var persistedSentences: List<SentenceEntity> = emptyList()
+    private var markerAutoScrollJob: Job? = null
+    private var markerAutoScrollDirection = 0
+    private var markerPointerFraction = 0f
 
     init {
         observePlayer()
@@ -83,6 +90,11 @@ class PracticeViewModel(
             is PracticeAction.ChangeWaveformZoom -> changeWaveformZoom(
                 action.windowDurationMs
             )
+            is PracticeAction.SelectWaveformMarker -> selectWaveformMarker(action.marker)
+            is PracticeAction.DragWaveformMarker -> dragWaveformMarker(
+                action.pointerFraction
+            )
+            PracticeAction.CommitWaveformMarkerDrag -> commitWaveformMarkerDrag()
         }
     }
 
@@ -95,11 +107,21 @@ class PracticeViewModel(
                     clearSelection()
                     return@collectLatest
                 }
+                persistedSentences = practice.sentences
                 _uiState.update { state ->
+                    val sentences = if (state.isDraggingWaveformMarker) {
+                        state.sentences
+                    } else {
+                        practice.sentences
+                    }
                     deriveState(
                         state.copy(
                             content = practice.content,
-                            sentences = practice.sentences
+                            sentences = sentences,
+                            selectedWaveformMarker = validateMarkerSelection(
+                                state.selectedWaveformMarker,
+                                sentences
+                            )
                         )
                     )
                 }
@@ -270,6 +292,222 @@ class PracticeViewModel(
         }
     }
 
+    private fun selectWaveformMarker(marker: WaveformMarkerSelection) {
+        val validMarker = validateMarkerSelection(marker, _uiState.value.sentences) ?: return
+        stopMarkerAutoScroll()
+        _uiState.update {
+            it.copy(
+                selectedWaveformMarker = validMarker,
+                isDraggingWaveformMarker = false
+            )
+        }
+    }
+
+    private fun dragWaveformMarker(pointerFraction: Float) {
+        val marker = _uiState.value.selectedWaveformMarker ?: return
+        markerPointerFraction = pointerFraction
+        if (!_uiState.value.isDraggingWaveformMarker) {
+            if (marker is WaveformMarkerSelection.SentenceBoundary) {
+                pausePlayback()
+            }
+            _uiState.update { it.copy(isDraggingWaveformMarker = true) }
+        }
+        moveSelectedMarkerToPointer()
+        updateMarkerAutoScroll()
+    }
+
+    private fun moveSelectedMarkerToPointer() {
+        val state = _uiState.value
+        val marker = state.selectedWaveformMarker ?: return
+        val visibleWindowDuration = minOf(
+            state.waveformWindowMs,
+            state.durationMs.takeIf { it > 0L } ?: state.waveformWindowMs
+        ).coerceAtLeast(1L)
+        val requestedTimeMs = (
+            state.waveformWindowStartMs +
+                markerPointerFraction.coerceIn(0f, 1f) * visibleWindowDuration
+        ).roundToLong()
+        val bounds = markerBounds(marker) ?: return
+        val timeMs = requestedTimeMs.coerceIn(bounds.first, bounds.last)
+
+        when (marker) {
+            WaveformMarkerSelection.PlaybackCursor -> previewSeek(timeMs)
+            is WaveformMarkerSelection.SentenceBoundary -> {
+                _uiState.update { currentState ->
+                    val previewSentences = currentState.sentences.map { sentence ->
+                        when (sentence.id) {
+                            marker.leftSentenceId -> sentence.copy(endTimeMs = timeMs)
+                            marker.rightSentenceId -> sentence.copy(startTimeMs = timeMs)
+                            else -> sentence
+                        }
+                    }
+                    deriveState(
+                        currentState.copy(
+                            sentences = previewSentences,
+                            isDraggingWaveformMarker = true
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun commitWaveformMarkerDrag() {
+        stopMarkerAutoScroll()
+        val state = _uiState.value
+        if (!state.isDraggingWaveformMarker) return
+
+        when (val marker = state.selectedWaveformMarker) {
+            WaveformMarkerSelection.PlaybackCursor -> {
+                _uiState.update { it.copy(isDraggingWaveformMarker = false) }
+                commitSeek()
+            }
+            is WaveformMarkerSelection.SentenceBoundary -> {
+                val boundaryTimeMs = state.sentences
+                    .firstOrNull { it.id == marker.leftSentenceId }
+                    ?.endTimeMs
+                if (boundaryTimeMs == null) {
+                    _uiState.update {
+                        deriveState(
+                            it.copy(
+                                sentences = persistedSentences,
+                                isDraggingWaveformMarker = false
+                            )
+                        )
+                    }
+                    return
+                }
+                _uiState.update { it.copy(isDraggingWaveformMarker = false) }
+                viewModelScope.launch {
+                    val updated = runCatching {
+                        repository.moveSentenceBoundary(
+                            leftSentenceId = marker.leftSentenceId,
+                            rightSentenceId = marker.rightSentenceId,
+                            timeMs = boundaryTimeMs,
+                            minimumSentenceDurationMs = MINIMUM_SENTENCE_DURATION_MS
+                        )
+                    }.getOrDefault(false)
+                    if (!updated) {
+                        _uiState.update {
+                            deriveState(it.copy(sentences = persistedSentences))
+                        }
+                    }
+                }
+            }
+            null -> _uiState.update { it.copy(isDraggingWaveformMarker = false) }
+        }
+    }
+
+    private fun updateMarkerAutoScroll() {
+        val direction = when {
+            markerAutoScrollDirection < 0 &&
+                markerPointerFraction <= AUTO_SCROLL_EXIT_EDGE_FRACTION -> -1
+            markerAutoScrollDirection > 0 &&
+                markerPointerFraction >= 1f - AUTO_SCROLL_EXIT_EDGE_FRACTION -> 1
+            markerPointerFraction <= AUTO_SCROLL_ENTER_EDGE_FRACTION -> -1
+            markerPointerFraction >= 1f - AUTO_SCROLL_ENTER_EDGE_FRACTION -> 1
+            else -> 0
+        }
+        if (direction == 0 || !canAutoScroll(direction)) {
+            stopMarkerAutoScroll()
+            return
+        }
+        if (markerAutoScrollDirection == direction && markerAutoScrollJob?.isActive == true) {
+            return
+        }
+
+        stopMarkerAutoScroll()
+        markerAutoScrollDirection = direction
+        markerAutoScrollJob = viewModelScope.launch {
+            while (isActive && canAutoScroll(direction)) {
+                val state = _uiState.value
+                val visibleWindowDuration = minOf(
+                    state.waveformWindowMs,
+                    state.durationMs.takeIf { it > 0L } ?: state.waveformWindowMs
+                ).coerceAtLeast(1L)
+                val shiftMs = (
+                    visibleWindowDuration * AUTO_SCROLL_WINDOWS_PER_SECOND *
+                        AUTO_SCROLL_FRAME_MS / 1_000f
+                ).roundToLong().coerceAtLeast(1L)
+                val maximumStart = (
+                    state.durationMs - visibleWindowDuration
+                ).coerceAtLeast(0L)
+                val newStart = (
+                    state.waveformWindowStartMs + direction * shiftMs
+                ).coerceIn(0L, maximumStart)
+                if (newStart == state.waveformWindowStartMs) break
+
+                _uiState.update { it.copy(waveformWindowStartMs = newStart) }
+                moveSelectedMarkerToPointer()
+                delay(AUTO_SCROLL_FRAME_MS)
+            }
+            markerAutoScrollDirection = 0
+        }
+    }
+
+    private fun canAutoScroll(direction: Int): Boolean {
+        val state = _uiState.value
+        val marker = state.selectedWaveformMarker ?: return false
+        val bounds = markerBounds(marker) ?: return false
+        val markerTimeMs = markerTime(marker, state.sentences) ?: return false
+        val visibleWindowDuration = minOf(
+            state.waveformWindowMs,
+            state.durationMs.takeIf { it > 0L } ?: state.waveformWindowMs
+        ).coerceAtLeast(1L)
+        val maximumStart = (state.durationMs - visibleWindowDuration).coerceAtLeast(0L)
+        return when {
+            direction < 0 -> state.waveformWindowStartMs > 0L && markerTimeMs > bounds.first
+            direction > 0 -> state.waveformWindowStartMs < maximumStart &&
+                markerTimeMs < bounds.last
+            else -> false
+        }
+    }
+
+    private fun markerBounds(marker: WaveformMarkerSelection): LongRange? {
+        return when (marker) {
+            WaveformMarkerSelection.PlaybackCursor -> 0L.._uiState.value.durationMs
+            is WaveformMarkerSelection.SentenceBoundary -> {
+                val left = persistedSentences.firstOrNull {
+                    it.id == marker.leftSentenceId
+                } ?: return null
+                val right = persistedSentences.firstOrNull {
+                    it.id == marker.rightSentenceId
+                } ?: return null
+                val minimum = left.startTimeMs + MINIMUM_SENTENCE_DURATION_MS
+                val maximum = right.endTimeMs - MINIMUM_SENTENCE_DURATION_MS
+                if (minimum > maximum) null else minimum..maximum
+            }
+        }
+    }
+
+    private fun markerTime(
+        marker: WaveformMarkerSelection,
+        sentences: List<SentenceEntity>
+    ): Long? = when (marker) {
+        WaveformMarkerSelection.PlaybackCursor -> _uiState.value.currentPositionMs
+        is WaveformMarkerSelection.SentenceBoundary -> sentences
+            .firstOrNull { it.id == marker.leftSentenceId }
+            ?.endTimeMs
+    }
+
+    private fun validateMarkerSelection(
+        marker: WaveformMarkerSelection?,
+        sentences: List<SentenceEntity>
+    ): WaveformMarkerSelection? {
+        if (marker !is WaveformMarkerSelection.SentenceBoundary) return marker
+        return marker.takeIf {
+            sentences.zipWithNext().any { (left, right) ->
+                left.id == marker.leftSentenceId && right.id == marker.rightSentenceId
+            }
+        }
+    }
+
+    private fun stopMarkerAutoScroll() {
+        markerAutoScrollJob?.cancel()
+        markerAutoScrollJob = null
+        markerAutoScrollDirection = 0
+    }
+
     private fun loadWaveform(content: ListeningContentEntity) {
         waveformJob?.cancel()
         _uiState.update {
@@ -374,6 +612,7 @@ class PracticeViewModel(
     }
 
     private fun clearSelection() {
+        stopMarkerAutoScroll()
         practiceJob?.cancel()
         practiceJob = null
         waveformJob?.cancel()
@@ -381,17 +620,24 @@ class PracticeViewModel(
         selectedContentId = null
         focusedSentenceId = null
         navigationButton = null
+        persistedSentences = emptyList()
         audioPlayer.release()
         _uiState.value = PracticeUiState()
     }
 
     override fun onCleared() {
+        stopMarkerAutoScroll()
         audioPlayer.release()
         super.onCleared()
     }
 
     companion object {
         private const val MIN_WAVEFORM_WINDOW_MS = 500L
+        private const val MINIMUM_SENTENCE_DURATION_MS = 500L
+        private const val AUTO_SCROLL_ENTER_EDGE_FRACTION = 0.08f
+        private const val AUTO_SCROLL_EXIT_EDGE_FRACTION = 0.12f
+        private const val AUTO_SCROLL_WINDOWS_PER_SECOND = 0.35f
+        private const val AUTO_SCROLL_FRAME_MS = 16L
     }
 }
 

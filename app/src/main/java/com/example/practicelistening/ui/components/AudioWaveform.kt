@@ -2,26 +2,41 @@ package com.example.practicelistening.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlin.math.pow
+
+data class WaveformMarker(
+    val id: String,
+    val progress: Float,
+    val type: WaveformMarkerType,
+    val isSelected: Boolean
+)
+
+enum class WaveformMarkerType {
+    PlaybackCursor,
+    SentenceBoundary
+}
 
 @Composable
 fun AudioWaveform(
@@ -33,12 +48,20 @@ fun AudioWaveform(
     windowDurationMs: Long = 10_000L,
     onZoomChange: (Long) -> Unit = {},
     intervalMarkers: List<Float> = emptyList(),
-    intervalColor: Color = color
+    intervalColor: Color = color,
+    interactiveMarkers: List<WaveformMarker> = emptyList(),
+    onMarkerSelected: (String) -> Unit = {},
+    onMarkerDragged: (String, Float) -> Unit = { _, _ -> },
+    onMarkerDragFinished: (String) -> Unit = {}
 ) {
     val visibleAmplitudes = amplitudes.ifEmpty { listOf(0.08f) }
     val textMeasurer = rememberTextMeasurer()
     val currentWindowDuration = rememberUpdatedState(windowDurationMs)
     val currentOnZoomChange = rememberUpdatedState(onZoomChange)
+    val currentMarkers = rememberUpdatedState(interactiveMarkers)
+    val currentOnMarkerSelected = rememberUpdatedState(onMarkerSelected)
+    val currentOnMarkerDragged = rememberUpdatedState(onMarkerDragged)
+    val currentOnMarkerDragFinished = rememberUpdatedState(onMarkerDragFinished)
 
     Column(
         modifier = modifier
@@ -61,13 +84,128 @@ fun AudioWaveform(
                     shape = RoundedCornerShape(8.dp)
                 )
                 .pointerInput(Unit) {
-                    detectTransformGestures { _, _, zoom, _ ->
-                        if (zoom != 1f) {
-                            val amplifiedZoom = zoom.toDouble().pow(ZOOM_SENSITIVITY).toFloat()
-                            val newWindowDuration = (currentWindowDuration.value / amplifiedZoom)
-                                .toLong()
-                                .coerceIn(MIN_WINDOW_MS, MAX_WINDOW_MS)
-                            currentOnZoomChange.value(newWindowDuration)
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val hitRadiusPx = MARKER_HIT_RADIUS_DP.dp.toPx()
+                        val markersAtGestureStart = currentMarkers.value
+                        val markerCandidates = markersAtGestureStart
+                            .filter { marker ->
+                                marker.progress in 0f..1f &&
+                                    abs(
+                                        down.position.x - size.width * marker.progress
+                                    ) <= hitRadiusPx
+                            }
+                            .sortedBy { marker ->
+                                abs(down.position.x - size.width * marker.progress)
+                            }
+                        val selectedCandidateIndex = markerCandidates.indexOfFirst {
+                            it.isSelected
+                        }
+                        val selectedMarkerAtGestureStart = markersAtGestureStart
+                            .firstOrNull { it.isSelected && it.progress in 0f..1f }
+                        val isInsideSelectedTriangleTouchArea =
+                            selectedMarkerAtGestureStart?.let { marker ->
+                                val markerX = size.width * marker.progress
+                                abs(down.position.x - markerX) <=
+                                    TRIANGLE_TOUCH_WIDTH_DP.dp.toPx() / 2f &&
+                                    down.position.y <= TRIANGLE_TOUCH_HEIGHT_DP.dp.toPx()
+                            } == true
+                        var draggedMarker = selectedMarkerAtGestureStart
+                            .takeIf { isInsideSelectedTriangleTouchArea }
+                        var markerWasDragged = false
+                        var dragStarted = false
+                        var lastDispatchedX = down.position.x
+                        var latestPointerX = down.position.x
+                        val horizontalTouchSlop = viewConfiguration.touchSlop
+                        val dragDeadZonePx = DRAG_DEAD_ZONE_DP.dp.toPx()
+
+                        val markerToSelect = markerCandidates
+                            .getOrNull(selectedCandidateIndex)
+                            ?: markerCandidates.firstOrNull()
+                        markerToSelect?.let { marker ->
+                            currentOnMarkerSelected.value(marker.id)
+                        }
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressedPointers = event.changes.filter { it.pressed }
+                            if (pressedPointers.isEmpty()) {
+                                draggedMarker?.takeIf { markerWasDragged }?.let { marker ->
+                                    val finalPointerX = event.changes
+                                        .firstOrNull()
+                                        ?.position
+                                        ?.x
+                                        ?: latestPointerX
+                                    if (abs(finalPointerX - lastDispatchedX) > 0.1f) {
+                                        currentOnMarkerDragged.value(
+                                            marker.id,
+                                            finalPointerX / size.width
+                                        )
+                                    }
+                                    currentOnMarkerDragFinished.value(marker.id)
+                                }
+                                if (
+                                    !markerWasDragged &&
+                                    !isInsideSelectedTriangleTouchArea &&
+                                    selectedCandidateIndex >= 0 &&
+                                    markerCandidates.size > 1
+                                ) {
+                                    val nextMarker = markerCandidates[
+                                        (selectedCandidateIndex + 1) % markerCandidates.size
+                                    ]
+                                    currentOnMarkerSelected.value(nextMarker.id)
+                                }
+                                break
+                            }
+
+                            if (pressedPointers.size >= 2) {
+                                if (markerWasDragged) {
+                                    draggedMarker?.let { marker ->
+                                        currentOnMarkerDragFinished.value(marker.id)
+                                    }
+                                }
+                                markerWasDragged = true
+                                draggedMarker = null
+                                val zoom = event.calculateZoom()
+                                if (zoom != 1f) {
+                                    val amplifiedZoom = zoom.toDouble()
+                                        .pow(ZOOM_SENSITIVITY)
+                                        .toFloat()
+                                    val newWindowDuration = (
+                                        currentWindowDuration.value / amplifiedZoom
+                                    ).toLong().coerceIn(MIN_WINDOW_MS, MAX_WINDOW_MS)
+                                    currentOnZoomChange.value(newWindowDuration)
+                                }
+                                event.changes.forEach { change ->
+                                    if (change.positionChanged()) change.consume()
+                                }
+                            } else {
+                                draggedMarker?.let { marker ->
+                                    val change = pressedPointers.first()
+                                    latestPointerX = change.position.x
+                                    val distanceFromDown = abs(
+                                        change.position.x - down.position.x
+                                    )
+                                    if (!dragStarted && distanceFromDown >= horizontalTouchSlop) {
+                                        dragStarted = true
+                                        markerWasDragged = true
+                                    }
+                                    val shouldDispatch = dragStarted && (
+                                        lastDispatchedX == down.position.x ||
+                                            abs(change.position.x - lastDispatchedX) >= dragDeadZonePx
+                                        )
+                                    if (shouldDispatch) {
+                                        lastDispatchedX = change.position.x
+                                        currentOnMarkerDragged.value(
+                                            marker.id,
+                                            change.position.x / size.width
+                                        )
+                                    }
+                                    if (dragStarted && change.positionChanged()) {
+                                        change.consume()
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -107,6 +245,32 @@ fun AudioWaveform(
                     end = androidx.compose.ui.geometry.Offset(cursorX, size.height),
                     strokeWidth = 4f,
                     cap = StrokeCap.Round
+                )
+            }
+
+            interactiveMarkers.firstOrNull { it.isSelected }?.let { marker ->
+                val markerX = size.width * marker.progress.coerceIn(0f, 1f)
+                val markerBaseColor = when (marker.type) {
+                    WaveformMarkerType.PlaybackCursor -> color
+                    WaveformMarkerType.SentenceBoundary -> intervalColor
+                }
+                val halfTriangleWidth = 9.dp.toPx()
+                val triangleHeight = 15.dp.toPx()
+                val triangleLeft = (markerX - halfTriangleWidth).coerceIn(
+                    0f,
+                    (size.width - halfTriangleWidth * 2).coerceAtLeast(0f)
+                )
+                val triangleRight = (
+                    triangleLeft + halfTriangleWidth * 2
+                ).coerceAtMost(size.width)
+                drawPath(
+                    path = Path().apply {
+                        moveTo(triangleLeft, 1.dp.toPx())
+                        lineTo(triangleRight, 1.dp.toPx())
+                        lineTo(markerX, triangleHeight)
+                        close()
+                    },
+                    color = markerBaseColor
                 )
             }
         }
@@ -173,3 +337,7 @@ private const val MIN_WINDOW_MS = 500L
 private const val MAX_WINDOW_MS = 600_000L
 private const val AMPLITUDE_VISUAL_GAIN = 2.2f
 private const val ZOOM_SENSITIVITY = 4.5
+private const val MARKER_HIT_RADIUS_DP = 22
+private const val TRIANGLE_TOUCH_WIDTH_DP = 44
+private const val TRIANGLE_TOUCH_HEIGHT_DP = 40
+private const val DRAG_DEAD_ZONE_DP = 1.5f

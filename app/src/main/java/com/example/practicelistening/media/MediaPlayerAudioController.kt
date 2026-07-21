@@ -178,8 +178,13 @@ class MediaPlayerAudioController(
         progressJob = scope.launch {
             while (isActive && _state.value.isPlaying) {
                 val preparedPlayer = player ?: break
-                val position = preparedPlayer.currentPosition.toLong()
-                val rangeEnd = _state.value.playbackRange?.last
+                val currentState = _state.value
+                val reportedPosition = preparedPlayer.currentPosition.toLong()
+                val position = maxOf(
+                    reportedPosition,
+                    currentState.currentPositionMs
+                ).coerceAtMost(currentState.durationMs)
+                val rangeEnd = currentState.playbackRange?.last
                 if (rangeEnd != null && position >= rangeEnd) {
                     if (preparedPlayer.isPlaying) preparedPlayer.pause()
                     playAfterSeek = false

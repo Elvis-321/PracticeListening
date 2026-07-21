@@ -28,6 +28,20 @@ class PracticeRepository(
         return dao.splitSentence(contentId, splitTimeMs)
     }
 
+    suspend fun moveSentenceBoundary(
+        leftSentenceId: Long,
+        rightSentenceId: Long,
+        timeMs: Long,
+        minimumSentenceDurationMs: Long
+    ): Boolean {
+        return dao.moveSentenceBoundary(
+            leftSentenceId = leftSentenceId,
+            rightSentenceId = rightSentenceId,
+            requestedTimeMs = timeMs,
+            minimumSentenceDurationMs = minimumSentenceDurationMs
+        )
+    }
+
     private companion object {
         val SENTENCE_ORDER = compareBy<SentenceEntity> { it.startTimeMs }
             .thenBy { it.endTimeMs }

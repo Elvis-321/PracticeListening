@@ -62,6 +62,32 @@ interface ListeningContentDao {
     @Query("UPDATE sentences SET endTimeMs = :endTimeMs WHERE id = :sentenceId")
     suspend fun updateSentenceEnd(sentenceId: Long, endTimeMs: Long)
 
+    @Query("UPDATE sentences SET startTimeMs = :startTimeMs WHERE id = :sentenceId")
+    suspend fun updateSentenceStart(sentenceId: Long, startTimeMs: Long)
+
+    @Transaction
+    suspend fun moveSentenceBoundary(
+        leftSentenceId: Long,
+        rightSentenceId: Long,
+        requestedTimeMs: Long,
+        minimumSentenceDurationMs: Long
+    ): Boolean {
+        val leftSentence = getSentence(leftSentenceId) ?: return false
+        val rightSentence = getSentence(rightSentenceId) ?: return false
+        val areAdjacent = leftSentence.contentId == rightSentence.contentId &&
+            rightSentence.position == leftSentence.position + 1
+        if (!areAdjacent) return false
+
+        val minimumTime = leftSentence.startTimeMs + minimumSentenceDurationMs
+        val maximumTime = rightSentence.endTimeMs - minimumSentenceDurationMs
+        if (minimumTime > maximumTime) return false
+
+        val boundaryTimeMs = requestedTimeMs.coerceIn(minimumTime, maximumTime)
+        updateSentenceEnd(leftSentence.id, boundaryTimeMs)
+        updateSentenceStart(rightSentence.id, boundaryTimeMs)
+        return true
+    }
+
     @Query(
         "UPDATE sentences SET position = position + 1 " +
             "WHERE contentId = :contentId AND position > :position"

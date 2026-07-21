@@ -19,8 +19,19 @@ data class PracticeUiState(
     val waveformProcessedUntilMs: Long = 0L,
     val waveformWindowMs: Long = DEFAULT_WAVEFORM_WINDOW_MS,
     val waveformWindowStartMs: Long = 0L,
+    val selectedWaveformMarker: WaveformMarkerSelection? = null,
+    val isDraggingWaveformMarker: Boolean = false,
     val errorMessage: String? = null
 )
+
+sealed interface WaveformMarkerSelection {
+    data object PlaybackCursor : WaveformMarkerSelection
+
+    data class SentenceBoundary(
+        val leftSentenceId: Long,
+        val rightSentenceId: Long
+    ) : WaveformMarkerSelection
+}
 
 enum class NavigationButton {
     Previous,
