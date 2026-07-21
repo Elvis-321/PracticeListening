@@ -284,53 +284,86 @@ private fun TimeRuler(
     windowDurationMs: Long,
     textMeasurer: androidx.compose.ui.text.TextMeasurer
 ) {
-    val stepMs = rulerStep(windowDurationMs)
-    val firstTickMs = ((windowStartMs + stepMs - 1) / stepMs) * stepMs
+    val majorStepMs = rulerMajorStep(windowDurationMs)
+    val minorStepMs = (majorStepMs / RULER_MINOR_DIVISIONS).coerceAtLeast(1L)
+    val firstTickMs = ((windowStartMs + minorStepMs - 1) / minorStepMs) * minorStepMs
     val endMs = windowStartMs + windowDurationMs
-    val textStyle = TextStyle(color = color.copy(alpha = 0.85f), fontSize = 10.sp)
+    val textStyle = TextStyle(color = color.copy(alpha = 0.85f), fontSize = 9.sp)
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(28.dp)
+            .height(20.dp)
     ) {
-        val tickCount = ((endMs - firstTickMs) / stepMs).toInt().coerceAtMost(100)
+        val tickCount = ((endMs - firstTickMs) / minorStepMs)
+            .toInt()
+            .coerceAtMost(MAX_RULER_TICKS)
+        val majorTickHeight = 7.dp.toPx()
+        val minorTickHeight = 4.dp.toPx()
+        val minimumLabelGap = 4.dp.toPx()
+        var previousLabelRight = Float.NEGATIVE_INFINITY
+
         repeat(tickCount + 1) { index ->
-            val timeMs = firstTickMs + index * stepMs
+            val timeMs = firstTickMs + index * minorStepMs
             if (timeMs <= endMs) {
                 val position = (timeMs - windowStartMs).toFloat() / windowDurationMs
                 val x = size.width * position
-                val label = formatRulerTime(timeMs)
-                val measured = textMeasurer.measure(AnnotatedString(label), textStyle)
+                val isMajorTick = timeMs % majorStepMs == 0L
+                val tickHeight = if (isMajorTick) majorTickHeight else minorTickHeight
                 drawLine(
-                    color = color.copy(alpha = 0.6f),
-                    start = androidx.compose.ui.geometry.Offset(x, 16.dp.toPx()),
+                    color = color.copy(alpha = if (isMajorTick) 0.65f else 0.35f),
+                    start = androidx.compose.ui.geometry.Offset(x, size.height - tickHeight),
                     end = androidx.compose.ui.geometry.Offset(x, size.height),
                     strokeWidth = 1.dp.toPx()
                 )
-                drawText(
-                    textLayoutResult = measured,
-                    topLeft = androidx.compose.ui.geometry.Offset(
-                        (x - measured.size.width / 2).coerceIn(0f, size.width - measured.size.width),
-                        0f
+
+                if (isMajorTick) {
+                    val label = formatRulerTime(timeMs, majorStepMs)
+                    val measured = textMeasurer.measure(AnnotatedString(label), textStyle)
+                    val labelLeft = (x - measured.size.width / 2).coerceIn(
+                        0f,
+                        (size.width - measured.size.width).coerceAtLeast(0f)
                     )
-                )
+                    if (labelLeft >= previousLabelRight + minimumLabelGap) {
+                        drawText(
+                            textLayoutResult = measured,
+                            topLeft = androidx.compose.ui.geometry.Offset(
+                                labelLeft,
+                                (size.height - majorTickHeight - measured.size.height)
+                                    .coerceAtLeast(0f)
+                            )
+                        )
+                        previousLabelRight = labelLeft + measured.size.width
+                    }
+                }
             }
         }
     }
 }
 
-private fun rulerStep(windowDurationMs: Long): Long = when {
-    windowDurationMs <= 10_000L -> 1_000L
-    windowDurationMs <= 30_000L -> 5_000L
+private fun rulerMajorStep(windowDurationMs: Long): Long = when {
+    windowDurationMs <= 1_000L -> 100L
+    windowDurationMs <= 2_500L -> 250L
+    windowDurationMs <= 5_000L -> 500L
+    windowDurationMs <= 15_000L -> 1_000L
+    windowDurationMs <= 45_000L -> 5_000L
     windowDurationMs <= 120_000L -> 10_000L
     windowDurationMs <= 300_000L -> 30_000L
     else -> 60_000L
 }
 
-private fun formatRulerTime(timeMs: Long): String {
+private fun formatRulerTime(timeMs: Long, stepMs: Long): String {
     val totalSeconds = (timeMs / 1_000L).coerceAtLeast(0L)
-    return "%d:%02d".format(totalSeconds / 60L, totalSeconds % 60L)
+    val baseTime = "%d:%02d".format(totalSeconds / 60L, totalSeconds % 60L)
+    if (stepMs >= 1_000L) return baseTime
+
+    val milliseconds = (timeMs % 1_000L).coerceAtLeast(0L)
+    val fraction = if (stepMs % 100L == 0L) {
+        ".%01d".format(milliseconds / 100L)
+    } else {
+        ".%02d".format(milliseconds / 10L)
+    }
+    return baseTime + fraction
 }
 
 private const val MIN_WINDOW_MS = 500L
@@ -341,3 +374,5 @@ private const val MARKER_HIT_RADIUS_DP = 22
 private const val TRIANGLE_TOUCH_WIDTH_DP = 44
 private const val TRIANGLE_TOUCH_HEIGHT_DP = 40
 private const val DRAG_DEAD_ZONE_DP = 1.5f
+private const val RULER_MINOR_DIVISIONS = 5L
+private const val MAX_RULER_TICKS = 200
