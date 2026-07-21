@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.practicelistening.ui.theme.ThemeVariant
+import com.example.practicelistening.ui.theme.AppSpacing
 
 private val lightThemes = listOf(
     ThemeVariant.LightBlue,
@@ -44,13 +46,16 @@ fun SettingsScreen(
 ) {
     LazyColumn(
         modifier = modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .fillMaxSize(),
+        contentPadding = PaddingValues(
+            horizontal = AppSpacing.screenContent,
+            vertical = AppSpacing.itemGap
+        ),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)
     ) {
         item {
             Text("Ajustes", style = MaterialTheme.typography.headlineMedium)
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.sectionGap))
             Text("Temas", style = MaterialTheme.typography.titleLarge)
         }
         item {
@@ -69,7 +74,7 @@ private fun ThemeGroup(
     selectedTheme: ThemeVariant,
     onThemeSelected: (ThemeVariant) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         themes.forEach { theme ->
             ThemeOption(
@@ -91,7 +96,7 @@ private fun ThemeOption(theme: ThemeVariant, selected: Boolean, onClick: () -> U
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(AppSpacing.cardContent),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ThemePreview(theme)
@@ -99,7 +104,7 @@ private fun ThemeOption(theme: ThemeVariant, selected: Boolean, onClick: () -> U
                 text = theme.label,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 12.dp),
+                    .padding(start = AppSpacing.cardContent),
                 style = MaterialTheme.typography.bodyLarge
             )
             RadioButton(selected = selected, onClick = onClick)
@@ -117,7 +122,7 @@ private fun ThemePreview(theme: ThemeVariant) {
         ThemeVariant.DarkTeal -> listOf(Color(0xFF80CBC4), Color(0xFF80DEEA), Color(0xFF1A2524))
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.compact)) {
         colors.forEach { color ->
             Spacer(
                 modifier = Modifier

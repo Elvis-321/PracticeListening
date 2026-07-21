@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.practicelistening.model.TimedSentence
 import com.example.practicelistening.ui.components.AudioWaveform
@@ -52,6 +54,7 @@ import com.example.practicelistening.ui.practice.NavigationButton
 import com.example.practicelistening.ui.practice.PracticeAction
 import com.example.practicelistening.ui.practice.PracticeUiState
 import com.example.practicelistening.ui.practice.WaveformMarkerSelection
+import com.example.practicelistening.ui.theme.AppSpacing
 
 @Composable
 fun PracticeScreen(
@@ -156,8 +159,7 @@ fun PracticeScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .padding(5.dp),
+            .fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         PracticeHeader(
@@ -165,10 +167,14 @@ fun PracticeScreen(
             menuExpanded = menuExpanded,
             onBack = onBack,
             onOpenMenu = { menuExpanded = true },
-            onDismissMenu = { menuExpanded = false }
+            onDismissMenu = { menuExpanded = false },
+            modifier = Modifier.padding(horizontal = AppSpacing.surfaceEdge)
         )
         AudioWaveform(
-            modifier = Modifier.padding(vertical = 16.dp),
+            modifier = Modifier.padding(
+                horizontal = AppSpacing.surfaceEdge,
+                vertical = AppSpacing.itemGap
+            ),
             color = MaterialTheme.colorScheme.primary,
             amplitudes = visibleWaveform,
             cursorProgress = if (state.isPrepared) cursorProgress else null,
@@ -197,17 +203,20 @@ fun PracticeScreen(
             durationMs = state.durationMs,
             enabled = state.isPrepared,
             onPositionChange = { onAction(PracticeAction.SeekPreview(it)) },
-            onPositionChangeFinished = { onAction(PracticeAction.CommitSeek) }
+            onPositionChangeFinished = { onAction(PracticeAction.CommitSeek) },
+            modifier = Modifier.padding(horizontal = AppSpacing.surfaceEdge)
         )
         SentenceToolbar(
             showTranslations = showTranslations,
             onToggleTranslations = { showTranslations = !showTranslations },
-            onSplitSentence = { onAction(PracticeAction.SplitCurrentSentence) }
+            onSplitSentence = { onAction(PracticeAction.SplitCurrentSentence) },
+            modifier = Modifier.padding(horizontal = AppSpacing.screenContent)
         )
         LazyColumn(
             modifier = Modifier.weight(1f),
             state = sentenceListState,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            contentPadding = PaddingValues(horizontal = AppSpacing.surfaceEdge),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.compact)
         ) {
             items(
                 items = state.sentences,
@@ -241,7 +250,10 @@ fun PracticeScreen(
             onPlayPause = { onAction(PracticeAction.PlayPause) },
             onPreviousClick = { onAction(PracticeAction.PreviousSentence) },
             onNextClick = { onAction(PracticeAction.NextSentence) },
-            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+            modifier = Modifier.padding(
+                top = AppSpacing.compact,
+                bottom = AppSpacing.itemGap
+            )
         )
     }
 }
@@ -252,12 +264,13 @@ private fun PracticeHeader(
     menuExpanded: Boolean,
     onBack: () -> Unit,
     onOpenMenu: () -> Unit,
-    onDismissMenu: () -> Unit
+    onDismissMenu: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(top = 12.dp),
+            .padding(top = AppSpacing.itemGap),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -271,7 +284,9 @@ private fun PracticeHeader(
             text = title,
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.weight(1f),
-            maxLines = 1,
+            minLines = 2,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
         Box {
@@ -302,12 +317,13 @@ private fun PracticeHeader(
 private fun SentenceToolbar(
     showTranslations: Boolean,
     onToggleTranslations: () -> Unit,
-    onSplitSentence: () -> Unit
+    onSplitSentence: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 8.dp),
+            .padding(vertical = AppSpacing.compact),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -358,10 +374,11 @@ private fun AudioProgress(
     durationMs: Long,
     enabled: Boolean,
     onPositionChange: (Long) -> Unit,
-    onPositionChangeFinished: () -> Unit
+    onPositionChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val maximum = durationMs.coerceAtLeast(1L)
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Slider(
             value = currentPositionMs.coerceIn(0L, maximum).toFloat(),
             onValueChange = { onPositionChange(it.toLong()) },

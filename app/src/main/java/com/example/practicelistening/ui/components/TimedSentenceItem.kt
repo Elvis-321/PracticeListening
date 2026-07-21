@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.practicelistening.model.TimedSentence
+import com.example.practicelistening.ui.theme.AppSpacing
 
 @Composable
 fun TimedSentenceItem(
@@ -35,7 +36,10 @@ fun TimedSentenceItem(
                     Modifier
                 }
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(
+                horizontal = AppSpacing.cardContent,
+                vertical = AppSpacing.itemGap
+            )
     ) {
         Text(
             text = sentence.timestamp,
@@ -47,7 +51,7 @@ fun TimedSentenceItem(
             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
             style = MaterialTheme.typography.labelLarge
         )
-        Spacer(modifier = Modifier.width(16.dp))
+        Spacer(modifier = Modifier.width(AppSpacing.sectionGap))
         Column {
             Text(
                 text = sentence.original,

@@ -9,12 +9,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -68,6 +72,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.practicelistening.ui.screens.PracticeScreen
 import com.example.practicelistening.ui.screens.SettingsScreen
 import com.example.practicelistening.ui.theme.PracticeListeningTheme
+import com.example.practicelistening.ui.theme.AppSpacing
 import com.example.practicelistening.ui.theme.ThemeVariant
 import com.example.practicelistening.data.local.AppDatabaseProvider
 import com.example.practicelistening.data.local.ListeningContentEntity
@@ -109,6 +114,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        WindowCompat.getInsetsController(window, window.decorView).show(
+            WindowInsetsCompat.Type.statusBars()
+        )
         setContent {
             var selectedTheme by remember { mutableStateOf(ThemeVariant.LightBlue) }
             PracticeListeningTheme(themeVariant = selectedTheme) {
@@ -277,7 +285,9 @@ fun PracticeListeningApp(
                 practiceViewModel.onAction(PracticeAction.Pause)
                 selectedItem = 0
             },
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
         )
     }
 
@@ -300,7 +310,7 @@ private fun MediaImportProgressDialog(progress: MediaImportProgress) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)
             ) {
                 Text(
                     text = when (progress.stage) {
@@ -378,7 +388,7 @@ private fun NavigationScreen(
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .padding(24.dp),
+                .padding(AppSpacing.screenContent),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -388,7 +398,7 @@ private fun NavigationScreen(
             )
             Text(
                 text = descriptions[selectedItem],
-                modifier = Modifier.padding(top = 12.dp),
+                modifier = Modifier.padding(top = AppSpacing.cardContent),
                 style = MaterialTheme.typography.bodyLarge
             )
         }
@@ -409,13 +419,19 @@ private fun HomeScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .padding(24.dp),
+            .fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = "Mis prácticas",
-            style = MaterialTheme.typography.headlineMedium
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = AppSpacing.screenContent,
+                    vertical = AppSpacing.itemGap
+                ),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
         IconButton(onClick = onAddPractice) {
             Icon(
@@ -424,8 +440,14 @@ private fun HomeScreen(
             )
         }
         LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(
+                horizontal = AppSpacing.surfaceEdge,
+                vertical = AppSpacing.compact
+            ),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
         ) {
             itemsIndexed(contents) { index, content ->
                 PracticeCard(
@@ -487,20 +509,24 @@ private fun PracticeCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, top = 14.dp, bottom = 14.dp),
+                .padding(
+                    start = AppSpacing.cardContent,
+                    top = AppSpacing.itemGap,
+                    bottom = AppSpacing.itemGap
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = title, style = MaterialTheme.typography.titleMedium)
                 Row(
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = AppSpacing.compact),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = description,
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(AppSpacing.compact))
                     LevelBadge(level = level)
                 }
             }
@@ -553,7 +579,10 @@ private fun LevelBadge(level: String?) {
     ) {
         Text(
             text = contentLevel.label,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            modifier = Modifier.padding(
+                horizontal = AppSpacing.itemGap,
+                vertical = AppSpacing.compact
+            ),
             style = MaterialTheme.typography.labelSmall
         )
     }
@@ -613,7 +642,7 @@ private fun EditContentDialog(
         onDismissRequest = onDismiss,
         title = { Text("Editar contenido") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
                 OutlinedTextField(
                     value = editedTitle,
                     onValueChange = { editedTitle = it },
