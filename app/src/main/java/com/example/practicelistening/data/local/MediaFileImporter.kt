@@ -6,24 +6,50 @@ import android.net.Uri
 import android.media.MediaMetadataRetriever
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
+import com.example.practicelistening.media.WaveformFileStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
+enum class MediaImportStage {
+    Copying,
+    ProcessingWaveform
+}
+
+data class MediaImportProgress(
+    val stage: MediaImportStage,
+    val progress: Float? = null
+)
+
 object MediaFileImporter {
-    fun deleteCopiedFile(context: Context, mediaUri: String) {
+    fun deleteCopiedFiles(
+        context: Context,
+        mediaUri: String,
+        waveformUri: String?
+    ) {
         val mediaDirectory = File(context.filesDir, "media").canonicalFile
-        val file = File(Uri.parse(mediaUri).path.orEmpty()).canonicalFile
-        val isAppMediaFile = file.path.startsWith("${mediaDirectory.path}${File.separator}")
-        if (isAppMediaFile) file.delete()
+        listOfNotNull(mediaUri, waveformUri).forEach { storedUri ->
+            val file = File(Uri.parse(storedUri).path.orEmpty()).canonicalFile
+            val isAppMediaFile = file.path.startsWith(
+                "${mediaDirectory.path}${File.separator}"
+            )
+            if (isAppMediaFile) file.delete()
+        }
     }
 
     suspend fun import(
         context: Context,
         uri: Uri,
-        dao: ListeningContentDao
+        dao: ListeningContentDao,
+        onProgress: suspend (MediaImportProgress) -> Unit = {}
     ): Long = withContext(Dispatchers.IO) {
+        suspend fun report(progress: MediaImportProgress) {
+            withContext(Dispatchers.Main.immediate) {
+                onProgress(progress)
+            }
+        }
+
         val resolver = context.contentResolver
         val originalName = resolver.getDisplayName(uri)
             ?: "media_${System.currentTimeMillis()}"
@@ -44,34 +70,43 @@ object MediaFileImporter {
             "${UUID.randomUUID()}.$extension"
         }
         val copiedFile = File(mediaDirectory, internalName)
-
-        resolver.openInputStream(uri)?.use { input ->
-            copiedFile.outputStream().use { output -> input.copyTo(output) }
-        } ?: error("No se pudo leer el archivo seleccionado")
+        var waveformFile: File? = null
 
         try {
-            val contentId = dao.insertContent(
+            report(MediaImportProgress(MediaImportStage.Copying))
+            resolver.openInputStream(uri)?.use { input ->
+                copiedFile.outputStream().use { output -> input.copyTo(output) }
+            } ?: error("No se pudo leer el archivo seleccionado")
+
+            report(MediaImportProgress(MediaImportStage.ProcessingWaveform, 0f))
+            val generatedWaveformFile = WaveformFileStore.create(
+                context = context,
+                mediaFile = copiedFile,
+                durationMs = durationMs,
+                onProgress = { progress ->
+                    report(
+                        MediaImportProgress(
+                            stage = MediaImportStage.ProcessingWaveform,
+                            progress = progress
+                        )
+                    )
+                }
+            )
+            waveformFile = generatedWaveformFile
+
+            dao.insertContentWithInitialSentence(
                 ListeningContentEntity(
                     title = title,
                     mediaUri = copiedFile.toUri().toString(),
                     mediaType = mediaType,
                     durationMs = durationMs,
-                    level = null
+                    level = null,
+                    waveformUri = generatedWaveformFile.toUri().toString()
                 )
             )
-            dao.insertSentence(
-                SentenceEntity(
-                    contentId = contentId,
-                    originalText = "",
-                    translatedText = "",
-                    startTimeMs = 0L,
-                    endTimeMs = durationMs,
-                    position = 0
-                )
-            )
-            contentId
         } catch (exception: Exception) {
             copiedFile.delete()
+            waveformFile?.delete()
             throw exception
         }
     }

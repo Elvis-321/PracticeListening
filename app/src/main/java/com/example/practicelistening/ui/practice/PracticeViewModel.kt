@@ -12,6 +12,8 @@ import com.example.practicelistening.data.repository.PracticeRepository
 import com.example.practicelistening.media.AudioPlayerController
 import com.example.practicelistening.media.MediaPlayerAudioController
 import com.example.practicelistening.media.WaveformExtractor
+import com.example.practicelistening.media.WaveformFileStore
+import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,7 +60,7 @@ class PracticeViewModel(
 
         if (contentChanged || mediaChanged) {
             audioPlayer.load(content.mediaUri)
-            extractWaveform(content.mediaUri)
+            loadWaveform(content)
         }
     }
 
@@ -268,7 +270,7 @@ class PracticeViewModel(
         }
     }
 
-    private fun extractWaveform(mediaUri: String) {
+    private fun loadWaveform(content: ListeningContentEntity) {
         waveformJob?.cancel()
         _uiState.update {
             it.copy(
@@ -279,17 +281,36 @@ class PracticeViewModel(
             )
         }
         waveformJob = viewModelScope.launch {
-            WaveformExtractor(getApplication())
-                .extract(Uri.parse(mediaUri))
-                .collectLatest { chunk ->
-                    _uiState.update {
-                        it.copy(
-                            waveformAmplitudes = it.waveformAmplitudes + chunk.amplitudes,
-                            waveformProcessedUntilMs = chunk.processedUntilMs
-                        )
-                    }
+            val storedWaveform = content.waveformUri?.let { waveformUri ->
+                runCatching {
+                    val waveformFile = File(Uri.parse(waveformUri).path.orEmpty())
+                    WaveformFileStore.read(waveformFile)
+                }.getOrNull()
+            }
+            if (storedWaveform != null) {
+                _uiState.update {
+                    it.copy(
+                        waveformAmplitudes = storedWaveform.amplitudes,
+                        waveformProcessedUntilMs = storedWaveform.durationMs
+                    )
                 }
+            } else {
+                extractLegacyWaveform(content.mediaUri)
+            }
         }
+    }
+
+    private suspend fun extractLegacyWaveform(mediaUri: String) {
+        WaveformExtractor(getApplication())
+            .extract(Uri.parse(mediaUri))
+            .collectLatest { chunk ->
+                _uiState.update {
+                    it.copy(
+                        waveformAmplitudes = it.waveformAmplitudes + chunk.amplitudes,
+                        waveformProcessedUntilMs = chunk.processedUntilMs
+                    )
+                }
+            }
     }
 
     private fun deriveState(state: PracticeUiState): PracticeUiState {

@@ -15,7 +15,7 @@ object AppDatabaseProvider {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "practice_listening.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build().also { instance = it }
         }
     }
@@ -52,6 +52,14 @@ object AppDatabaseProvider {
             )
             db.execSQL("DROP TABLE listening_contents")
             db.execSQL("ALTER TABLE listening_contents_new RENAME TO listening_contents")
+        }
+    }
+
+    private val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE listening_contents ADD COLUMN waveformUri TEXT"
+            )
         }
     }
 }

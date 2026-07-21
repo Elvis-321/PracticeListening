@@ -42,6 +42,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +64,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.window.DialogProperties
 import com.example.practicelistening.ui.screens.PracticeScreen
 import com.example.practicelistening.ui.screens.SettingsScreen
 import com.example.practicelistening.ui.theme.PracticeListeningTheme
@@ -70,6 +73,8 @@ import com.example.practicelistening.data.local.AppDatabaseProvider
 import com.example.practicelistening.data.local.ListeningContentEntity
 import com.example.practicelistening.data.local.SentenceEntity
 import com.example.practicelistening.data.local.MediaFileImporter
+import com.example.practicelistening.data.local.MediaImportProgress
+import com.example.practicelistening.data.local.MediaImportStage
 import com.example.practicelistening.data.local.ContentLevel
 import com.example.practicelistening.data.local.contentLevelFromValue
 import com.example.practicelistening.data.repository.PracticeRepository
@@ -140,6 +145,7 @@ fun PracticeListeningApp(
         factory = practiceViewModelFactory
     )
     val practiceState by practiceViewModel.uiState.collectAsState()
+    var mediaImportProgress by remember { mutableStateOf<MediaImportProgress?>(null) }
 
     LaunchedEffect(Unit) {
         database.listeningContentDao().getAll().forEach { content ->
@@ -193,11 +199,14 @@ fun PracticeListeningApp(
                 MediaFileImporter.import(
                     context = context,
                     uri = uri,
-                    dao = database.listeningContentDao()
+                    dao = database.listeningContentDao(),
+                    onProgress = { progress -> mediaImportProgress = progress }
                 )
             }.onSuccess {
+                mediaImportProgress = null
                 Toast.makeText(context, "Archivo agregado", Toast.LENGTH_SHORT).show()
             }.onFailure { error ->
+                mediaImportProgress = null
                 Toast.makeText(
                     context,
                     error.message ?: "No se pudo agregar el archivo",
@@ -250,7 +259,11 @@ fun PracticeListeningApp(
             onDeleteContent = { content ->
                 coroutineScope.launch {
                     database.listeningContentDao().deleteContent(content)
-                    MediaFileImporter.deleteCopiedFile(context, content.mediaUri)
+                    MediaFileImporter.deleteCopiedFiles(
+                        context = context,
+                        mediaUri = content.mediaUri,
+                        waveformUri = content.waveformUri
+                    )
                 }
             },
             onContentSelected = { content ->
@@ -267,6 +280,54 @@ fun PracticeListeningApp(
             modifier = Modifier.padding(innerPadding)
         )
     }
+
+    mediaImportProgress?.let { progress ->
+        MediaImportProgressDialog(progress)
+    }
+}
+
+@Composable
+private fun MediaImportProgressDialog(progress: MediaImportProgress) {
+    val processingProgress = progress.progress?.coerceIn(0f, 1f)
+    AlertDialog(
+        onDismissRequest = {},
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        ),
+        title = { Text("Preparando práctica") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = when (progress.stage) {
+                        MediaImportStage.Copying -> "Copiando archivo…"
+                        MediaImportStage.ProcessingWaveform -> {
+                            "Procesando onda de sonido…"
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (processingProgress == null) {
+                    CircularProgressIndicator()
+                } else {
+                    LinearProgressIndicator(
+                        progress = { processingProgress },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("${(processingProgress * 100).toInt()} %")
+                }
+                Text(
+                    text = "No cierres la aplicación hasta que termine.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        },
+        confirmButton = {}
+    )
 }
 
 @Composable

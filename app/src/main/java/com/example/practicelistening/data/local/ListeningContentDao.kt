@@ -35,6 +35,24 @@ interface ListeningContentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSentence(sentence: SentenceEntity): Long
 
+    @Transaction
+    suspend fun insertContentWithInitialSentence(
+        content: ListeningContentEntity
+    ): Long {
+        val contentId = insertContent(content)
+        insertSentence(
+            SentenceEntity(
+                contentId = contentId,
+                originalText = "",
+                translatedText = "",
+                startTimeMs = 0L,
+                endTimeMs = content.durationMs,
+                position = 0
+            )
+        )
+        return contentId
+    }
+
     @Update
     suspend fun updateContent(content: ListeningContentEntity)
 
