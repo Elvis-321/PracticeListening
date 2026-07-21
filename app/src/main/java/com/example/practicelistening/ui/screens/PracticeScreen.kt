@@ -269,9 +269,8 @@ private fun PracticeHeader(
 ) {
     Row(
         modifier = modifier
-            .fillMaxWidth()
-            .padding(top = AppSpacing.itemGap),
-        verticalAlignment = Alignment.CenterVertically,
+            .fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         IconButton(onClick = onBack) {
