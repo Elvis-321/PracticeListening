@@ -84,8 +84,6 @@ class PracticeViewModel(
                 source = NavigationButton.Next
             )
             is PracticeAction.PlaySentence -> playSentence(action.sentenceId, source = null)
-            is PracticeAction.SeekPreview -> previewSeek(action.positionMs)
-            PracticeAction.CommitSeek -> commitSeek()
             PracticeAction.SplitCurrentSentence -> splitCurrentSentence()
             is PracticeAction.ChangeWaveformZoom -> changeWaveformZoom(
                 action.windowDurationMs

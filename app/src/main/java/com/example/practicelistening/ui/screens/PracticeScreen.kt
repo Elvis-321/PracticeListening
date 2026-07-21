@@ -32,7 +32,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -200,14 +199,6 @@ fun PracticeScreen(
                 onAction(PracticeAction.CommitWaveformMarkerDrag)
             }
         )
-        AudioProgress(
-            currentPositionMs = state.currentPositionMs,
-            durationMs = state.durationMs,
-            enabled = state.isPrepared,
-            onPositionChange = { onAction(PracticeAction.SeekPreview(it)) },
-            onPositionChangeFinished = { onAction(PracticeAction.CommitSeek) },
-            modifier = Modifier.padding(horizontal = AppSpacing.surfaceEdge)
-        )
         SentenceToolbar(
             showTranslations = showTranslations,
             onToggleTranslations = { showTranslations = !showTranslations },
@@ -369,47 +360,8 @@ private fun SentenceToolbar(
     }
 }
 
-@Composable
-private fun AudioProgress(
-    currentPositionMs: Long,
-    durationMs: Long,
-    enabled: Boolean,
-    onPositionChange: (Long) -> Unit,
-    onPositionChangeFinished: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val maximum = durationMs.coerceAtLeast(1L)
-    Column(modifier = modifier.fillMaxWidth()) {
-        Slider(
-            value = currentPositionMs.coerceIn(0L, maximum).toFloat(),
-            onValueChange = { onPositionChange(it.toLong()) },
-            onValueChangeFinished = onPositionChangeFinished,
-            valueRange = 0f..maximum.toFloat(),
-            enabled = enabled
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = formatAudioTime(currentPositionMs),
-                style = MaterialTheme.typography.labelSmall
-            )
-            Text(
-                text = formatAudioTime(durationMs),
-                style = MaterialTheme.typography.labelSmall
-            )
-        }
-    }
-}
-
 private fun formatTimestamp(timeMs: Long): String {
     val totalSeconds = timeMs / 1_000
-    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
-}
-
-private fun formatAudioTime(timeMs: Long): String {
-    val totalSeconds = (timeMs / 1_000).coerceAtLeast(0L)
     return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
 
