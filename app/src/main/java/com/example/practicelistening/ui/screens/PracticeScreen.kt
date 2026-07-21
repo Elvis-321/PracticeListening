@@ -107,6 +107,9 @@ fun PracticeScreen(
     val cursorProgress = (
         (state.currentPositionMs - windowStartMs).toFloat() / visibleWindowDurationMs
     ).coerceIn(0f, 1f)
+    val selectedBoundary = state.selectedWaveformMarker as?
+        WaveformMarkerSelection.SentenceBoundary
+    val shouldShowPlaybackCursor = state.isPrepared && selectedBoundary == null
     val intervalMarkers = state.sentences
         .flatMap { sentence -> listOf(sentence.startTimeMs, sentence.endTimeMs) }
         .distinct()
@@ -144,14 +147,13 @@ fun PracticeScreen(
                 )
             }
         }
-        if (state.isPrepared && cursorProgress in 0f..1f) {
+        if (shouldShowPlaybackCursor && cursorProgress in 0f..1f) {
             add(
                 WaveformMarker(
                     id = PLAYBACK_CURSOR_MARKER_ID,
                     progress = cursorProgress,
                     type = WaveformMarkerType.PlaybackCursor,
-                    isSelected = state.selectedWaveformMarker ==
-                        WaveformMarkerSelection.PlaybackCursor
+                    isSelected = true
                 )
             )
         }
@@ -177,7 +179,7 @@ fun PracticeScreen(
             ),
             color = MaterialTheme.colorScheme.primary,
             amplitudes = visibleWaveform,
-            cursorProgress = if (state.isPrepared) cursorProgress else null,
+            cursorProgress = cursorProgress.takeIf { shouldShowPlaybackCursor },
             windowStartMs = windowStartMs,
             windowDurationMs = state.waveformWindowMs,
             intervalMarkers = intervalMarkers,

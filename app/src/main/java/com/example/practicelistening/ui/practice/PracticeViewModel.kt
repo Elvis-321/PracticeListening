@@ -167,6 +167,16 @@ class PracticeViewModel(
         val state = _uiState.value
         if (!state.isPrepared) return
 
+        val selectedBoundary = state.selectedWaveformMarker as?
+            WaveformMarkerSelection.SentenceBoundary
+        if (selectedBoundary != null) {
+            val sentenceIndex = state.sentences.indexOfFirst {
+                it.id == selectedBoundary.rightSentenceId
+            }
+            playSentenceAt(sentenceIndex, source = null)
+            return
+        }
+
         if (state.isPlaying || state.isSeeking) {
             audioPlayer.pause()
             navigationButton = null
@@ -216,6 +226,8 @@ class PracticeViewModel(
                     currentPositionMs = sentence.startTimeMs,
                     activeSentenceId = sentence.id,
                     activeNavigationButton = source,
+                    selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
+                    isDraggingWaveformMarker = false,
                     waveformWindowStartMs = centeredWindowStart(
                         positionMs = sentence.startTimeMs,
                         windowDurationMs = currentState.waveformWindowMs,
@@ -244,6 +256,7 @@ class PracticeViewModel(
                     currentPositionMs = target,
                     isSeeking = true,
                     activeNavigationButton = null,
+                    selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
                     waveformWindowStartMs = keepPositionVisible(
                         positionMs = target,
                         currentStartMs = currentState.waveformWindowStartMs,
@@ -295,10 +308,18 @@ class PracticeViewModel(
     private fun selectWaveformMarker(marker: WaveformMarkerSelection) {
         val validMarker = validateMarkerSelection(marker, _uiState.value.sentences) ?: return
         stopMarkerAutoScroll()
+        if (validMarker is WaveformMarkerSelection.SentenceBoundary) {
+            isUserSeeking = false
+            resumeAfterUserSeek = false
+            focusedSentenceId = validMarker.rightSentenceId
+            pausePlayback()
+        }
         _uiState.update {
-            it.copy(
-                selectedWaveformMarker = validMarker,
-                isDraggingWaveformMarker = false
+            deriveState(
+                it.copy(
+                    selectedWaveformMarker = validMarker,
+                    isDraggingWaveformMarker = false
+                )
             )
         }
     }
