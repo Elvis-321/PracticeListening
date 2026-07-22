@@ -15,7 +15,12 @@ object AppDatabaseProvider {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "practice_listening.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            ).addMigrations(
+                MIGRATION_1_2,
+                MIGRATION_2_3,
+                MIGRATION_3_4,
+                MIGRATION_4_5
+            )
                 .build().also { instance = it }
         }
     }
@@ -59,6 +64,15 @@ object AppDatabaseProvider {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL(
                 "ALTER TABLE listening_contents ADD COLUMN waveformUri TEXT"
+            )
+        }
+    }
+
+    private val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE sentences " +
+                    "ADD COLUMN isHighlighted INTEGER NOT NULL DEFAULT 0"
             )
         }
     }

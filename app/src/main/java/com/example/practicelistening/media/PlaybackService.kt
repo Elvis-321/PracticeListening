@@ -45,10 +45,14 @@ class PlaybackService : MediaSessionService() {
 
     @UnstableApi
     private class PlaybackSessionCallback(
-        private val player: Player
+        private val player: ExoPlayer
     ) : MediaSession.Callback {
         private val previousCommand = SessionCommand(PlaybackCommands.PLAY_PREVIOUS, Bundle.EMPTY)
         private val nextCommand = SessionCommand(PlaybackCommands.PLAY_NEXT, Bundle.EMPTY)
+        private val repeatCommand = SessionCommand(
+            PlaybackCommands.SET_SENTENCE_REPEAT,
+            Bundle.EMPTY
+        )
 
         val mediaButtons = listOf(
             CommandButton.Builder(CommandButton.ICON_PREVIOUS)
@@ -71,6 +75,7 @@ class PlaybackService : MediaSessionService() {
                 .buildUpon()
                 .add(previousCommand)
                 .add(nextCommand)
+                .add(repeatCommand)
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(availableSessionCommands)
@@ -86,6 +91,11 @@ class PlaybackService : MediaSessionService() {
             when (customCommand.customAction) {
                 PlaybackCommands.PLAY_PREVIOUS -> playPrevious()
                 PlaybackCommands.PLAY_NEXT -> playNext()
+                PlaybackCommands.SET_SENTENCE_REPEAT -> {
+                    player.setPauseAtEndOfMediaItems(
+                        !args.getBoolean(PlaybackCommands.EXTRA_REPEAT_ENABLED)
+                    )
+                }
                 else -> return Futures.immediateFuture(
                     SessionResult(SessionError.ERROR_NOT_SUPPORTED)
                 )

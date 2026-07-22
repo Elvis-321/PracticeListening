@@ -1,6 +1,6 @@
 package com.example.practicelistening.ui.screens
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.example.practicelistening.model.TimedSentence
 import com.example.practicelistening.ui.components.AudioWaveform
 import com.example.practicelistening.ui.components.TimedSentenceItem
+import com.example.practicelistening.ui.components.SentenceEditorDialog
 import com.example.practicelistening.ui.components.WaveformMarker
 import com.example.practicelistening.ui.components.WaveformMarkerType
 import com.example.practicelistening.ui.practice.PracticeAction
@@ -64,6 +65,7 @@ fun PracticeScreen(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     var showTranslations by remember { mutableStateOf(true) }
+    var sentenceEditorId by remember { mutableStateOf<Long?>(null) }
     val sentenceListState = rememberLazyListState()
     val activeSentenceIndex = state.sentences.indexOfFirst {
         it.id == state.activeSentenceId
@@ -225,9 +227,13 @@ fun PracticeScreen(
                     ),
                     showTranslation = showTranslations,
                     isActive = sentence.id == state.activeSentenceId,
-                    modifier = Modifier.clickable {
-                        onAction(PracticeAction.PlaySentence(sentence.id))
-                    }
+                    isHighlighted = sentence.isHighlighted,
+                    modifier = Modifier.combinedClickable(
+                        onClick = {
+                            onAction(PracticeAction.PlaySentence(sentence.id))
+                        },
+                        onLongClick = { sentenceEditorId = sentence.id }
+                    )
                 )
             }
         }
@@ -249,6 +255,32 @@ fun PracticeScreen(
                 top = AppSpacing.compact,
                 bottom = AppSpacing.itemGap
             )
+        )
+    }
+
+    state.sentences.firstOrNull { it.id == sentenceEditorId }?.let { sentence ->
+        SentenceEditorDialog(
+            sentence = sentence,
+            onPlay = { repeat ->
+                onAction(
+                    if (repeat) {
+                        PracticeAction.PlaySentenceRepeated(sentence.id)
+                    } else {
+                        PracticeAction.PlaySentence(sentence.id)
+                    }
+                )
+            },
+            onSave = { originalText, translatedText, isHighlighted ->
+                onAction(
+                    PracticeAction.SaveSentenceDetails(
+                        sentenceId = sentence.id,
+                        originalText = originalText,
+                        translatedText = translatedText,
+                        isHighlighted = isHighlighted
+                    )
+                )
+            },
+            onDismiss = { sentenceEditorId = null }
         )
     }
 }

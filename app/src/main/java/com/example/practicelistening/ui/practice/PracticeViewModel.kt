@@ -81,6 +81,11 @@ class PracticeViewModel(
             PracticeAction.NextSentence -> navigateNext(shouldPlay = false)
             PracticeAction.NextSentenceAndPlay -> navigateNext(shouldPlay = true)
             is PracticeAction.PlaySentence -> playSentence(action.sentenceId)
+            is PracticeAction.PlaySentenceRepeated -> playSentence(
+                sentenceId = action.sentenceId,
+                repeat = true
+            )
+            is PracticeAction.SaveSentenceDetails -> saveSentenceDetails(action)
             PracticeAction.SplitCurrentSentence -> splitCurrentSentence()
             is PracticeAction.ChangeWaveformZoom -> changeWaveformZoom(
                 action.windowDurationMs
@@ -263,16 +268,35 @@ class PracticeViewModel(
         moveToSentence(sentencePivotIndex(state) + 1, shouldPlay)
     }
 
-    private fun playSentence(sentenceId: Long) {
+    private fun playSentence(sentenceId: Long, repeat: Boolean = false) {
         val index = _uiState.value.sentences.indexOfFirst { it.id == sentenceId }
-        playSentenceAt(index)
+        if (repeat) {
+            moveToSentence(index, shouldPlay = true, repeat = true)
+        } else {
+            playSentenceAt(index)
+        }
+    }
+
+    private fun saveSentenceDetails(action: PracticeAction.SaveSentenceDetails) {
+        viewModelScope.launch {
+            repository.updateSentenceDetails(
+                sentenceId = action.sentenceId,
+                originalText = action.originalText.trim(),
+                translatedText = action.translatedText.trim(),
+                isHighlighted = action.isHighlighted
+            )
+        }
     }
 
     private fun playSentenceAt(index: Int) {
         moveToSentence(index, shouldPlay = true)
     }
 
-    private fun moveToSentence(index: Int, shouldPlay: Boolean) {
+    private fun moveToSentence(
+        index: Int,
+        shouldPlay: Boolean,
+        repeat: Boolean = false
+    ) {
         val state = _uiState.value
         val sentence = state.sentences.getOrNull(index) ?: return
         stopMarkerAutoScroll()
@@ -296,7 +320,11 @@ class PracticeViewModel(
             )
         }
         if (shouldPlay) {
-            audioPlayer.playRange(sentence.startTimeMs, sentence.endTimeMs)
+            audioPlayer.playRange(
+                startMs = sentence.startTimeMs,
+                endMs = sentence.endTimeMs,
+                repeat = repeat
+            )
         } else {
             audioPlayer.seekTo(sentence.startTimeMs, playWhenReady = false)
         }

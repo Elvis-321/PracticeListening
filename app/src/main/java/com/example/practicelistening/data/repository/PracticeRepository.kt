@@ -42,6 +42,20 @@ class PracticeRepository(
         )
     }
 
+    suspend fun updateSentenceDetails(
+        sentenceId: Long,
+        originalText: String,
+        translatedText: String,
+        isHighlighted: Boolean
+    ) {
+        dao.updateSentenceDetails(
+            sentenceId = sentenceId,
+            originalText = originalText,
+            translatedText = translatedText,
+            isHighlighted = isHighlighted
+        )
+    }
+
     private companion object {
         val SENTENCE_ORDER = compareBy<SentenceEntity> { it.startTimeMs }
             .thenBy { it.endTimeMs }

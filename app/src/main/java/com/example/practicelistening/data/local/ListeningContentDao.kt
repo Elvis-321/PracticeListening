@@ -65,6 +65,22 @@ interface ListeningContentDao {
     @Query("UPDATE sentences SET startTimeMs = :startTimeMs WHERE id = :sentenceId")
     suspend fun updateSentenceStart(sentenceId: Long, startTimeMs: Long)
 
+    @Query(
+        """
+        UPDATE sentences
+        SET originalText = :originalText,
+            translatedText = :translatedText,
+            isHighlighted = :isHighlighted
+        WHERE id = :sentenceId
+        """
+    )
+    suspend fun updateSentenceDetails(
+        sentenceId: Long,
+        originalText: String,
+        translatedText: String,
+        isHighlighted: Boolean
+    )
+
     @Transaction
     suspend fun moveSentenceBoundary(
         leftSentenceId: Long,
@@ -109,7 +125,8 @@ interface ListeningContentDao {
                 endTimeMs = sentence.endTimeMs,
                 position = sentence.position + 1,
                 originalText = "",
-                translatedText = ""
+                translatedText = "",
+                isHighlighted = false
             )
         )
         return true

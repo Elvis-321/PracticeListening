@@ -23,6 +23,7 @@ data class SentenceEntity(
     val contentId: Long,
     val originalText: String,
     val translatedText: String,
+    val isHighlighted: Boolean = false,
     val startTimeMs: Long,
     val endTimeMs: Long,
     val position: Int

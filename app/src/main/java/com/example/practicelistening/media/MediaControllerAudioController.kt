@@ -2,11 +2,13 @@ package com.example.practicelistening.media
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -80,7 +82,7 @@ class MediaControllerAudioController(
         }
     }
 
-    override fun playRange(startMs: Long, endMs: Long) {
+    override fun playRange(startMs: Long, endMs: Long, repeat: Boolean) {
         val player = controller ?: return
         val currentPractice = practice ?: return
         val sentenceIndex = currentPractice.sentences.indexOfFirst {
@@ -91,9 +93,21 @@ class MediaControllerAudioController(
         val sentence = currentPractice.sentences.getOrNull(sentenceIndex) ?: return
         val relativePosition = (startMs - sentence.startTimeMs)
             .coerceIn(0L, sentence.endTimeMs - sentence.startTimeMs)
-        player.seekTo(sentenceIndex, relativePosition)
-        player.prepare()
-        player.play()
+        val repeatCommand = SessionCommand(
+            PlaybackCommands.SET_SENTENCE_REPEAT,
+            Bundle.EMPTY
+        )
+        val commandArguments = Bundle().apply {
+            putBoolean(PlaybackCommands.EXTRA_REPEAT_ENABLED, repeat)
+        }
+        player.sendCustomCommand(repeatCommand, commandArguments).addListener(
+            {
+                player.seekTo(sentenceIndex, relativePosition)
+                player.prepare()
+                player.play()
+            },
+            ContextCompat.getMainExecutor(applicationContext)
+        )
         _state.update {
             it.copy(
                 currentPositionMs = sentence.startTimeMs + relativePosition,

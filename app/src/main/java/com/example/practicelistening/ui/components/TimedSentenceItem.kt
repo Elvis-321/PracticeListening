@@ -10,8 +10,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -23,6 +28,7 @@ fun TimedSentenceItem(
     sentence: TimedSentence,
     showTranslation: Boolean = true,
     isActive: Boolean = false,
+    isHighlighted: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -52,7 +58,7 @@ fun TimedSentenceItem(
             style = MaterialTheme.typography.labelLarge
         )
         Spacer(modifier = Modifier.width(AppSpacing.sectionGap))
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = sentence.original,
                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
@@ -65,6 +71,14 @@ fun TimedSentenceItem(
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
+        }
+        if (isHighlighted) {
+            Icon(
+                imageVector = Icons.Default.Star,
+                contentDescription = "Oración destacada",
+                tint = Color(0xFFFFB300),
+                modifier = Modifier.align(Alignment.CenterVertically)
+            )
         }
     }
 }
