@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.practicelistening.model.TimedSentence
 import com.example.practicelistening.ui.theme.AppSpacing
+import com.example.practicelistening.ui.theme.AppSemanticColors
 
 @Composable
 fun TimedSentenceItem(
@@ -83,7 +84,7 @@ fun TimedSentenceItem(
             Icon(
                 imageVector = Icons.Default.Star,
                 contentDescription = "Oración destacada",
-                tint = Color(0xFFFFB300),
+                tint = AppSemanticColors.Highlight,
                 modifier = Modifier.align(Alignment.CenterVertically)
             )
         }

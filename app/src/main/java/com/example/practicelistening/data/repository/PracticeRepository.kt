@@ -1,14 +1,14 @@
 package com.example.practicelistening.data.repository
 
 import com.example.practicelistening.data.local.ListeningContentDao
-import com.example.practicelistening.data.local.ListeningContentEntity
-import com.example.practicelistening.data.local.SentenceEntity
+import com.example.practicelistening.domain.model.ListeningContent
+import com.example.practicelistening.domain.model.Sentence
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 
 data class PracticeContent(
-    val content: ListeningContentEntity?,
-    val sentences: List<SentenceEntity>
+    val content: ListeningContent?,
+    val sentences: List<Sentence>
 )
 
 class PracticeRepository(
@@ -19,8 +19,8 @@ class PracticeRepository(
         dao.observeSentences(contentId)
     ) { content, sentences ->
         PracticeContent(
-            content = content,
-            sentences = sentences.sortedWith(SENTENCE_ORDER)
+            content = content?.toDomain(),
+            sentences = sentences.map { it.toDomain() }.sortedWith(SENTENCE_ORDER)
         )
     }
 
@@ -57,7 +57,7 @@ class PracticeRepository(
     }
 
     private companion object {
-        val SENTENCE_ORDER = compareBy<SentenceEntity> { it.startTimeMs }
+        val SENTENCE_ORDER = compareBy<Sentence> { it.startTimeMs }
             .thenBy { it.endTimeMs }
             .thenBy { it.position }
             .thenBy { it.id }

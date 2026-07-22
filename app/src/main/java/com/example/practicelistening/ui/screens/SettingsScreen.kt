@@ -24,8 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.example.practicelistening.ui.theme.ThemeVariant
+import com.example.practicelistening.domain.model.ThemeVariant
 import com.example.practicelistening.ui.theme.AppSpacing
+import com.example.practicelistening.ui.theme.previewColors
 
 private val lightThemes = listOf(
     ThemeVariant.LightBlue,
@@ -114,16 +115,8 @@ private fun ThemeOption(theme: ThemeVariant, selected: Boolean, onClick: () -> U
 
 @Composable
 private fun ThemePreview(theme: ThemeVariant) {
-    val colors = when (theme) {
-        ThemeVariant.LightBlue -> listOf(Color(0xFF1565C0), Color(0xFF42A5F5), Color(0xFFF5F9FF))
-        ThemeVariant.LightGreen -> listOf(Color(0xFF2E7D32), Color(0xFF66BB6A), Color(0xFFF4FBF4))
-        ThemeVariant.LightOrange -> listOf(Color(0xFFE65100), Color(0xFFFF9800), Color(0xFFFFF8F2))
-        ThemeVariant.DarkPurple -> listOf(Color(0xFFD0BCFF), Color(0xFFCCC2DC), Color(0xFF211F26))
-        ThemeVariant.DarkTeal -> listOf(Color(0xFF80CBC4), Color(0xFF80DEEA), Color(0xFF1A2524))
-    }
-
     Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.compact)) {
-        colors.forEach { color ->
+        theme.previewColors.forEach { color ->
             Spacer(
                 modifier = Modifier
                     .size(24.dp)

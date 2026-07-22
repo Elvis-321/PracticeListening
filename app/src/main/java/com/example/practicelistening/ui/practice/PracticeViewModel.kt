@@ -1,21 +1,19 @@
 package com.example.practicelistening.ui.practice
 
 import android.app.Application
-import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.practicelistening.data.local.ListeningContentEntity
-import com.example.practicelistening.data.local.SentenceEntity
+import com.example.practicelistening.domain.model.ListeningContent
+import com.example.practicelistening.domain.model.Sentence
+import com.example.practicelistening.domain.timeline.SentenceTimeline
 import com.example.practicelistening.data.repository.PracticeRepository
 import com.example.practicelistening.media.AudioPlayerController
 import com.example.practicelistening.media.AudioPractice
 import com.example.practicelistening.media.AudioSentence
 import com.example.practicelistening.media.MediaControllerAudioController
-import com.example.practicelistening.media.WaveformExtractor
-import com.example.practicelistening.media.WaveformFileStore
-import java.io.File
+import com.example.practicelistening.media.WaveformLoader
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +28,8 @@ import kotlin.math.roundToLong
 class PracticeViewModel(
     application: Application,
     private val repository: PracticeRepository,
-    private val audioPlayer: AudioPlayerController = MediaControllerAudioController(application)
+    private val audioPlayer: AudioPlayerController = MediaControllerAudioController(application),
+    private val waveformLoader: WaveformLoader = WaveformLoader(application)
 ) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(PracticeUiState())
     val uiState: StateFlow<PracticeUiState> = _uiState.asStateFlow()
@@ -42,7 +41,7 @@ class PracticeViewModel(
     private var cursorAtSentenceStartId: Long? = null
     private var isUserSeeking = false
     private var resumeAfterUserSeek = false
-    private var persistedSentences: List<SentenceEntity> = emptyList()
+    private var persistedSentences: List<Sentence> = emptyList()
     private var markerAutoScrollJob: Job? = null
     private var markerAutoScrollDirection = 0
     private var markerPointerFraction = 0f
@@ -51,7 +50,7 @@ class PracticeViewModel(
         observePlayer()
     }
 
-    fun selectContent(content: ListeningContentEntity) {
+    fun selectContent(content: ListeningContent) {
         val contentChanged = selectedContentId != content.id
         val mediaChanged = _uiState.value.content?.mediaUri != content.mediaUri
         selectedContentId = content.id
@@ -162,11 +161,11 @@ class PracticeViewModel(
                     } else {
                         playerState.currentPositionMs
                     }
-                    val windowStart = keepPositionVisible(
+                    val windowStart = WaveformViewport.keepPositionVisible(
                         positionMs = position,
                         currentStartMs = currentState.waveformWindowStartMs,
                         windowDurationMs = currentState.waveformWindowMs,
-                        durationMs = playerState.durationMs
+                        mediaDurationMs = playerState.durationMs
                     )
                     deriveState(
                         currentState.copy(
@@ -252,13 +251,12 @@ class PracticeViewModel(
         } else {
             state.currentPositionMs
         }
-        val isAtCurrentStart = cursorAtSentenceStartId == currentSentence.id ||
-            effectivePositionMs <= currentSentence.startTimeMs
-        val targetIndex = if (!isAtCurrentStart) {
-            pivotIndex
-        } else {
-            pivotIndex - 1
-        }
+        val targetIndex = SentenceTimeline.previousTargetIndex(
+            pivotIndex = pivotIndex,
+            currentSentence = currentSentence,
+            effectivePositionMs = effectivePositionMs,
+            anchoredAtStart = cursorAtSentenceStartId == currentSentence.id
+        )
         moveToSentence(targetIndex, shouldPlay)
     }
 
@@ -311,10 +309,10 @@ class PracticeViewModel(
                     activeSentenceId = sentence.id,
                     selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
                     isDraggingWaveformMarker = false,
-                    waveformWindowStartMs = centeredWindowStart(
+                    waveformWindowStartMs = WaveformViewport.centeredStart(
                         positionMs = sentence.startTimeMs,
                         windowDurationMs = currentState.waveformWindowMs,
-                        durationMs = currentState.durationMs
+                        mediaDurationMs = currentState.durationMs
                     )
                 )
             )
@@ -347,11 +345,11 @@ class PracticeViewModel(
                     currentPositionMs = target,
                     isSeeking = true,
                     selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
-                    waveformWindowStartMs = keepPositionVisible(
+                    waveformWindowStartMs = WaveformViewport.keepPositionVisible(
                         positionMs = target,
                         currentStartMs = currentState.waveformWindowStartMs,
                         windowDurationMs = currentState.waveformWindowMs,
-                        durationMs = currentState.durationMs
+                        mediaDurationMs = currentState.durationMs
                     )
                 )
             )
@@ -378,18 +376,19 @@ class PracticeViewModel(
 
     private fun changeWaveformZoom(requestedWindowMs: Long) {
         val state = _uiState.value
-        val maximumWindow = state.durationMs.coerceAtLeast(DEFAULT_WAVEFORM_WINDOW_MS)
-        val windowDuration = requestedWindowMs.coerceIn(
-            MIN_WAVEFORM_WINDOW_MS,
-            maximumWindow
+        val windowDuration = WaveformViewport.windowDuration(
+            requestedDurationMs = requestedWindowMs,
+            mediaDurationMs = state.durationMs,
+            minimumDurationMs = MIN_WAVEFORM_WINDOW_MS,
+            defaultDurationMs = DEFAULT_WAVEFORM_WINDOW_MS
         )
         _uiState.update {
             it.copy(
                 waveformWindowMs = windowDuration,
-                waveformWindowStartMs = centeredWindowStart(
+                waveformWindowStartMs = WaveformViewport.centeredStart(
                     positionMs = it.currentPositionMs,
                     windowDurationMs = windowDuration,
-                    durationMs = it.durationMs
+                    mediaDurationMs = it.durationMs
                 )
             )
         }
@@ -579,22 +578,19 @@ class PracticeViewModel(
         return when (marker) {
             WaveformMarkerSelection.PlaybackCursor -> 0L.._uiState.value.durationMs
             is WaveformMarkerSelection.SentenceBoundary -> {
-                val left = persistedSentences.firstOrNull {
-                    it.id == marker.leftSentenceId
-                } ?: return null
-                val right = persistedSentences.firstOrNull {
-                    it.id == marker.rightSentenceId
-                } ?: return null
-                val minimum = left.startTimeMs + MINIMUM_SENTENCE_DURATION_MS
-                val maximum = right.endTimeMs - MINIMUM_SENTENCE_DURATION_MS
-                if (minimum > maximum) null else minimum..maximum
+                SentenceTimeline.boundaryBounds(
+                    sentences = persistedSentences,
+                    leftSentenceId = marker.leftSentenceId,
+                    rightSentenceId = marker.rightSentenceId,
+                    minimumSentenceDurationMs = MINIMUM_SENTENCE_DURATION_MS
+                )
             }
         }
     }
 
     private fun markerTime(
         marker: WaveformMarkerSelection,
-        sentences: List<SentenceEntity>
+        sentences: List<Sentence>
     ): Long? = when (marker) {
         WaveformMarkerSelection.PlaybackCursor -> _uiState.value.currentPositionMs
         is WaveformMarkerSelection.SentenceBoundary -> sentences
@@ -604,7 +600,7 @@ class PracticeViewModel(
 
     private fun validateMarkerSelection(
         marker: WaveformMarkerSelection?,
-        sentences: List<SentenceEntity>
+        sentences: List<Sentence>
     ): WaveformMarkerSelection? {
         if (marker !is WaveformMarkerSelection.SentenceBoundary) return marker
         return marker.takeIf {
@@ -620,7 +616,7 @@ class PracticeViewModel(
         markerAutoScrollDirection = 0
     }
 
-    private fun loadWaveform(content: ListeningContentEntity) {
+    private fun loadWaveform(content: ListeningContent) {
         waveformJob?.cancel()
         _uiState.update {
             it.copy(
@@ -631,42 +627,21 @@ class PracticeViewModel(
             )
         }
         waveformJob = viewModelScope.launch {
-            val storedWaveform = content.waveformUri?.let { waveformUri ->
-                runCatching {
-                    val waveformFile = File(Uri.parse(waveformUri).path.orEmpty())
-                    WaveformFileStore.read(waveformFile)
-                }.getOrNull()
-            }
-            if (storedWaveform != null) {
+            waveformLoader.load(content).collectLatest { waveform ->
                 _uiState.update {
                     it.copy(
-                        waveformAmplitudes = storedWaveform.amplitudes,
-                        waveformProcessedUntilMs = storedWaveform.durationMs
+                        waveformAmplitudes = waveform.amplitudes,
+                        waveformProcessedUntilMs = waveform.processedUntilMs
                     )
                 }
-            } else {
-                extractLegacyWaveform(content.mediaUri)
             }
         }
-    }
-
-    private suspend fun extractLegacyWaveform(mediaUri: String) {
-        WaveformExtractor(getApplication())
-            .extract(Uri.parse(mediaUri))
-            .collectLatest { chunk ->
-                _uiState.update {
-                    it.copy(
-                        waveformAmplitudes = it.waveformAmplitudes + chunk.amplitudes,
-                        waveformProcessedUntilMs = chunk.processedUntilMs
-                    )
-                }
-            }
     }
 
     private fun deriveState(state: PracticeUiState): PracticeUiState {
         val activeId = focusedSentenceId?.takeIf { focusedId ->
             state.sentences.any { it.id == focusedId }
-        } ?: sentenceAt(state.sentences, state.currentPositionMs)?.id
+        } ?: SentenceTimeline.sentenceAt(state.sentences, state.currentPositionMs)?.id
         val pivotIndex = state.sentences.indexOfFirst { it.id == activeId }
         val activeSentence = state.sentences.getOrNull(pivotIndex)
         val boundaryIsSelected = state.selectedWaveformMarker is
@@ -685,49 +660,11 @@ class PracticeViewModel(
     }
 
     private fun sentencePivotIndex(state: PracticeUiState): Int {
-        val activeIndex = state.sentences.indexOfFirst { it.id == state.activeSentenceId }
-        if (activeIndex >= 0) return activeIndex
-        return if (state.currentPositionMs >= state.durationMs && state.sentences.isNotEmpty()) {
-            state.sentences.lastIndex
-        } else {
-            -1
-        }
-    }
-
-    private fun sentenceAt(
-        sentences: List<SentenceEntity>,
-        positionMs: Long
-    ): SentenceEntity? {
-        return sentences.firstOrNull { sentence ->
-            positionMs >= sentence.startTimeMs && positionMs < sentence.endTimeMs
-        } ?: sentences.lastOrNull()?.takeIf { positionMs == it.endTimeMs }
-    }
-
-    private fun keepPositionVisible(
-        positionMs: Long,
-        currentStartMs: Long,
-        windowDurationMs: Long,
-        durationMs: Long
-    ): Long {
-        val currentEndMs = currentStartMs + windowDurationMs
-        return if (positionMs < currentStartMs || positionMs > currentEndMs) {
-            centeredWindowStart(positionMs, windowDurationMs, durationMs)
-        } else {
-            currentStartMs.coerceIn(
-                0L,
-                (durationMs - windowDurationMs).coerceAtLeast(0L)
-            )
-        }
-    }
-
-    private fun centeredWindowStart(
-        positionMs: Long,
-        windowDurationMs: Long,
-        durationMs: Long
-    ): Long {
-        return (positionMs - windowDurationMs / 2).coerceIn(
-            0L,
-            (durationMs - windowDurationMs).coerceAtLeast(0L)
+        return SentenceTimeline.pivotIndex(
+            sentences = state.sentences,
+            activeSentenceId = state.activeSentenceId,
+            positionMs = state.currentPositionMs,
+            durationMs = state.durationMs
         )
     }
 

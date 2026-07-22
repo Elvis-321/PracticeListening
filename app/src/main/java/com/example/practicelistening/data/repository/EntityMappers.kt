@@ -1,0 +1,38 @@
+package com.example.practicelistening.data.repository
+
+import com.example.practicelistening.data.local.ListeningContentEntity
+import com.example.practicelistening.data.local.SentenceEntity
+import com.example.practicelistening.domain.model.ListeningContent
+import com.example.practicelistening.domain.model.Sentence
+import com.example.practicelistening.domain.model.contentLevelFromValue
+
+internal fun ListeningContentEntity.toDomain(): ListeningContent = ListeningContent(
+    id = id,
+    title = title,
+    mediaUri = mediaUri,
+    mediaType = mediaType,
+    durationMs = durationMs,
+    level = contentLevelFromValue(level),
+    waveformUri = waveformUri
+)
+
+internal fun ListeningContent.toEntity(): ListeningContentEntity = ListeningContentEntity(
+    id = id,
+    title = title,
+    mediaUri = mediaUri,
+    mediaType = mediaType,
+    durationMs = durationMs,
+    level = level?.name,
+    waveformUri = waveformUri
+)
+
+internal fun SentenceEntity.toDomain(): Sentence = Sentence(
+    id = id,
+    contentId = contentId,
+    originalText = originalText,
+    translatedText = translatedText,
+    isHighlighted = isHighlighted,
+    startTimeMs = startTimeMs,
+    endTimeMs = endTimeMs,
+    position = position
+)

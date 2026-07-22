@@ -1,0 +1,9 @@
+com.example.waveform-pngs-0 /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/generated/res/pngs/debug
+com.example.waveform-updated_navigation_xml-1 /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/generated/updated_navigation_xml/debug
+com.example.waveform-mergeDebugResources-2 /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/incremental/debug/mergeDebugResources/merged.dir
+com.example.waveform-mergeDebugResources-3 /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/incremental/debug/mergeDebugResources/stripped.dir
+com.example.waveform-debug-4 /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/merged_res/debug/mergeDebugResources
+com.example.waveform-debug-5 /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/packaged_res/debug/packageDebugResources
+com.example.waveform-debug-6 /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/src/debug/res
+com.example.waveform-main-7 /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/src/main/res
+gradleHome-0 /home/elvis/.gradle

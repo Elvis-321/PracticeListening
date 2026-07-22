@@ -11,16 +11,36 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.example.practicelistening.domain.model.ThemeVariant
 
-enum class ThemeVariant(
-    val label: String
-) {
-    LightBlue("Azul cielo"),
-    LightGreen("Verde natural"),
-    LightOrange("Naranja cálido"),
-    DarkPurple("Morado nocturno"),
-    DarkTeal("Verde azulado")
-}
+val ThemeVariant.previewColors: List<Color>
+    get() = when (this) {
+        ThemeVariant.LightBlue -> listOf(
+            LightBlueColorScheme.primary,
+            LightBlueColorScheme.secondary,
+            LightBlueColorScheme.background
+        )
+        ThemeVariant.LightGreen -> listOf(
+            LightGreenColorScheme.primary,
+            LightGreenColorScheme.secondary,
+            LightGreenColorScheme.background
+        )
+        ThemeVariant.LightOrange -> listOf(
+            LightOrangeColorScheme.primary,
+            LightOrangeColorScheme.secondary,
+            LightOrangeColorScheme.background
+        )
+        ThemeVariant.DarkPurple -> listOf(
+            DarkPurpleColorScheme.primary,
+            DarkPurpleColorScheme.secondary,
+            DarkPurpleColorScheme.background
+        )
+        ThemeVariant.DarkTeal -> listOf(
+            DarkTealColorScheme.primary,
+            DarkTealColorScheme.secondary,
+            DarkTealColorScheme.background
+        )
+    }
 
 private val LightBlueColorScheme = lightColorScheme(
     primary = Color(0xFF1565C0),

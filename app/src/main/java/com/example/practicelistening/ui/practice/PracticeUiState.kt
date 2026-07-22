@@ -1,11 +1,11 @@
 package com.example.practicelistening.ui.practice
 
-import com.example.practicelistening.data.local.ListeningContentEntity
-import com.example.practicelistening.data.local.SentenceEntity
+import com.example.practicelistening.domain.model.ListeningContent
+import com.example.practicelistening.domain.model.Sentence
 
 data class PracticeUiState(
-    val content: ListeningContentEntity? = null,
-    val sentences: List<SentenceEntity> = emptyList(),
+    val content: ListeningContent? = null,
+    val sentences: List<Sentence> = emptyList(),
     val currentPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val activeSentenceId: Long? = null,

@@ -24,4 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "PracticeListening"
 include(":app")
- 
+include(":core:waveform")

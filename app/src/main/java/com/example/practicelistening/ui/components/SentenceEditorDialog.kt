@@ -1,14 +1,12 @@
 package com.example.practicelistening.ui.components
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -36,15 +34,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.example.practicelistening.data.local.SentenceEntity
+import com.example.practicelistening.domain.model.Sentence
 import com.example.practicelistening.ui.theme.AppSpacing
+import com.example.practicelistening.ui.theme.AppSemanticColors
 
 @Composable
 fun SentenceEditorDialog(
-    sentence: SentenceEntity,
+    sentence: Sentence,
     onPlay: (repeat: Boolean) -> Unit,
     onSave: (
         originalText: String,
@@ -113,42 +111,17 @@ fun SentenceEditorDialog(
                     }
                 }
 
-                Surface(
+                IconModeSwitch(
+                    selectedValue = repeatPlayback,
+                    options = PLAYBACK_MODE_OPTIONS,
+                    onSelected = { repeat ->
+                        repeatPlayback = repeat
+                        onPlay(repeat)
+                    },
                     modifier = Modifier.align(Alignment.CenterHorizontally),
-                    shape = RoundedCornerShape(PLAYBACK_SWITCH_RADIUS),
-                    color = MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Row(modifier = Modifier.padding(PLAYBACK_SWITCH_PADDING)) {
-                        PlaybackModeButton(
-                            selected = !repeatPlayback,
-                            onClick = {
-                                repeatPlayback = false
-                                onPlay(false)
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = "Reproducir una vez",
-                                    modifier = Modifier.size(ACTION_ICON_SIZE)
-                                )
-                            }
-                        )
-                        PlaybackModeButton(
-                            selected = repeatPlayback,
-                            onClick = {
-                                repeatPlayback = true
-                                onPlay(true)
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.RepeatOne,
-                                    contentDescription = "Reproducir en bucle",
-                                    modifier = Modifier.size(ACTION_ICON_SIZE)
-                                )
-                            }
-                        )
-                    }
-                }
+                    iconSize = ACTION_ICON_SIZE,
+                    buttonSize = ACTION_BUTTON_SIZE
+                )
 
                 IconButton(
                     onClick = { isHighlighted = !isHighlighted },
@@ -167,7 +140,7 @@ fun SentenceEditorDialog(
                         } else {
                             "Destacar oración"
                         },
-                        tint = if (isHighlighted) STAR_COLOR else {
+                        tint = if (isHighlighted) AppSemanticColors.Highlight else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         modifier = Modifier.size(ACTION_ICON_SIZE)
@@ -247,31 +220,17 @@ fun SentenceEditorDialog(
     }
 }
 
-@Composable
-private fun PlaybackModeButton(
-    selected: Boolean,
-    onClick: () -> Unit,
-    icon: @Composable () -> Unit
-) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier
-            .size(ACTION_BUTTON_SIZE)
-            .clip(RoundedCornerShape(PLAYBACK_SWITCH_RADIUS))
-            .background(
-                if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    Color.Transparent
-                }
-            )
-    ) {
-        icon()
-    }
-}
-
-private val STAR_COLOR = Color(0xFFFFB300)
 private val ACTION_BUTTON_SIZE = 64.dp
 private val ACTION_ICON_SIZE = 48.dp
-private val PLAYBACK_SWITCH_RADIUS = 32.dp
-private val PLAYBACK_SWITCH_PADDING = 4.dp
+private val PLAYBACK_MODE_OPTIONS = listOf(
+    IconModeOption(
+        value = false,
+        icon = Icons.Default.PlayArrow,
+        contentDescription = "Reproducir una vez"
+    ),
+    IconModeOption(
+        value = true,
+        icon = Icons.Default.RepeatOne,
+        contentDescription = "Reproducir en bucle"
+    )
+)
