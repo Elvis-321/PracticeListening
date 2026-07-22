@@ -14,7 +14,6 @@ data class PracticeUiState(
     val isSeeking: Boolean = false,
     val canGoPrevious: Boolean = false,
     val canGoNext: Boolean = false,
-    val activeNavigationButton: NavigationButton? = null,
     val waveformAmplitudes: List<Float> = emptyList(),
     val waveformProcessedUntilMs: Long = 0L,
     val waveformWindowMs: Long = DEFAULT_WAVEFORM_WINDOW_MS,
@@ -31,11 +30,6 @@ sealed interface WaveformMarkerSelection {
         val leftSentenceId: Long,
         val rightSentenceId: Long
     ) : WaveformMarkerSelection
-}
-
-enum class NavigationButton {
-    Previous,
-    Next
 }
 
 const val DEFAULT_WAVEFORM_WINDOW_MS = 10_000L

@@ -4,7 +4,9 @@ sealed interface PracticeAction {
     data object PlayPause : PracticeAction
     data object Pause : PracticeAction
     data object PreviousSentence : PracticeAction
+    data object PreviousSentenceAndPlay : PracticeAction
     data object NextSentence : PracticeAction
+    data object NextSentenceAndPlay : PracticeAction
     data class PlaySentence(val sentenceId: Long) : PracticeAction
     data object SplitCurrentSentence : PracticeAction
     data class ChangeWaveformZoom(val windowDurationMs: Long) : PracticeAction

@@ -10,7 +10,9 @@ import com.example.practicelistening.data.local.ListeningContentEntity
 import com.example.practicelistening.data.local.SentenceEntity
 import com.example.practicelistening.data.repository.PracticeRepository
 import com.example.practicelistening.media.AudioPlayerController
-import com.example.practicelistening.media.MediaPlayerAudioController
+import com.example.practicelistening.media.AudioPractice
+import com.example.practicelistening.media.AudioSentence
+import com.example.practicelistening.media.MediaControllerAudioController
 import com.example.practicelistening.media.WaveformExtractor
 import com.example.practicelistening.media.WaveformFileStore
 import java.io.File
@@ -28,7 +30,7 @@ import kotlin.math.roundToLong
 class PracticeViewModel(
     application: Application,
     private val repository: PracticeRepository,
-    private val audioPlayer: AudioPlayerController = MediaPlayerAudioController(application)
+    private val audioPlayer: AudioPlayerController = MediaControllerAudioController(application)
 ) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(PracticeUiState())
     val uiState: StateFlow<PracticeUiState> = _uiState.asStateFlow()
@@ -37,7 +39,7 @@ class PracticeViewModel(
     private var waveformJob: Job? = null
     private var selectedContentId: Long? = null
     private var focusedSentenceId: Long? = null
-    private var navigationButton: NavigationButton? = null
+    private var cursorAtSentenceStartId: Long? = null
     private var isUserSeeking = false
     private var resumeAfterUserSeek = false
     private var persistedSentences: List<SentenceEntity> = emptyList()
@@ -56,7 +58,7 @@ class PracticeViewModel(
 
         if (contentChanged) {
             focusedSentenceId = null
-            navigationButton = null
+            cursorAtSentenceStartId = null
             isUserSeeking = false
             resumeAfterUserSeek = false
             _uiState.value = PracticeUiState(content = content)
@@ -66,7 +68,6 @@ class PracticeViewModel(
         }
 
         if (contentChanged || mediaChanged) {
-            audioPlayer.load(content.mediaUri)
             loadWaveform(content)
         }
     }
@@ -75,15 +76,11 @@ class PracticeViewModel(
         when (action) {
             PracticeAction.PlayPause -> togglePlayback()
             PracticeAction.Pause -> pausePlayback()
-            PracticeAction.PreviousSentence -> navigateSentence(
-                offset = -1,
-                source = NavigationButton.Previous
-            )
-            PracticeAction.NextSentence -> navigateSentence(
-                offset = 1,
-                source = NavigationButton.Next
-            )
-            is PracticeAction.PlaySentence -> playSentence(action.sentenceId, source = null)
+            PracticeAction.PreviousSentence -> navigatePrevious(shouldPlay = false)
+            PracticeAction.PreviousSentenceAndPlay -> navigatePrevious(shouldPlay = true)
+            PracticeAction.NextSentence -> navigateNext(shouldPlay = false)
+            PracticeAction.NextSentenceAndPlay -> navigateNext(shouldPlay = true)
+            is PracticeAction.PlaySentence -> playSentence(action.sentenceId)
             PracticeAction.SplitCurrentSentence -> splitCurrentSentence()
             is PracticeAction.ChangeWaveformZoom -> changeWaveformZoom(
                 action.windowDurationMs
@@ -106,6 +103,22 @@ class PracticeViewModel(
                     return@collectLatest
                 }
                 persistedSentences = practice.sentences
+                audioPlayer.setPractice(
+                    AudioPractice(
+                        contentId = practice.content.id,
+                        title = practice.content.title,
+                        mediaUri = practice.content.mediaUri,
+                        durationMs = practice.content.durationMs,
+                        sentences = practice.sentences.map { sentence ->
+                            AudioSentence(
+                                id = sentence.id,
+                                startTimeMs = sentence.startTimeMs,
+                                endTimeMs = sentence.endTimeMs,
+                                text = sentence.originalText
+                            )
+                        }
+                    )
+                )
                 _uiState.update { state ->
                     val sentences = if (state.isDraggingWaveformMarker) {
                         state.sentences
@@ -130,14 +143,20 @@ class PracticeViewModel(
     private fun observePlayer() {
         viewModelScope.launch {
             audioPlayer.state.collectLatest { playerState ->
+                if (playerState.isPlaying) cursorAtSentenceStartId = null
+                if (
+                    playerState.isPlaying ||
+                    _uiState.value.selectedWaveformMarker !is
+                    WaveformMarkerSelection.SentenceBoundary
+                ) {
+                    playerState.activeSentenceId?.let { focusedSentenceId = it }
+                }
                 _uiState.update { currentState ->
                     val position = if (isUserSeeking) {
                         currentState.currentPositionMs
                     } else {
                         playerState.currentPositionMs
                     }
-                    val navigationIsActive = playerState.isPlaying || playerState.isSeeking
-                    if (!navigationIsActive) navigationButton = null
                     val windowStart = keepPositionVisible(
                         positionMs = position,
                         currentStartMs = currentState.waveformWindowStartMs,
@@ -151,9 +170,17 @@ class PracticeViewModel(
                             isPlaying = playerState.isPlaying,
                             isPrepared = playerState.isPrepared,
                             isSeeking = playerState.isSeeking || isUserSeeking,
-                            activeNavigationButton = navigationButton,
                             waveformWindowStartMs = windowStart,
-                            errorMessage = playerState.errorMessage
+                            errorMessage = playerState.errorMessage,
+                            selectedWaveformMarker = if (
+                                playerState.isPlaying &&
+                                currentState.selectedWaveformMarker is
+                                WaveformMarkerSelection.SentenceBoundary
+                            ) {
+                                WaveformMarkerSelection.PlaybackCursor
+                            } else {
+                                currentState.selectedWaveformMarker
+                            }
                         )
                     )
                 }
@@ -171,17 +198,34 @@ class PracticeViewModel(
             val sentenceIndex = state.sentences.indexOfFirst {
                 it.id == selectedBoundary.rightSentenceId
             }
-            playSentenceAt(sentenceIndex, source = null)
+            playSentenceAt(sentenceIndex)
             return
         }
 
         if (state.isPlaying || state.isSeeking) {
             audioPlayer.pause()
-            navigationButton = null
+            return
+        }
+
+        val sentenceIndex = sentencePivotIndex(state)
+        val sentence = state.sentences.getOrNull(sentenceIndex) ?: return
+        val pausedRange = audioPlayer.state.value.playbackRange
+        val canResume = pausedRange?.last == sentence.endTimeMs &&
+            state.currentPositionMs >= sentence.startTimeMs &&
+            state.currentPositionMs < sentence.endTimeMs
+        if (canResume) {
+            focusedSentenceId = sentence.id
+            _uiState.update {
+                deriveState(
+                    it.copy(
+                        selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
+                        isDraggingWaveformMarker = false
+                    )
+                )
+            }
+            audioPlayer.playRange(state.currentPositionMs, sentence.endTimeMs)
         } else {
-            focusedSentenceId = null
-            navigationButton = null
-            audioPlayer.play()
+            playSentenceAt(sentenceIndex)
         }
     }
 
@@ -189,33 +233,51 @@ class PracticeViewModel(
         if (_uiState.value.isPlaying || _uiState.value.isSeeking) {
             audioPlayer.pause()
         }
-        navigationButton = null
     }
 
-    private fun navigateSentence(offset: Int, source: NavigationButton) {
+    private fun navigatePrevious(shouldPlay: Boolean) {
         val state = _uiState.value
         if (!state.isPrepared) return
-
-        if (state.activeNavigationButton == source && (state.isPlaying || state.isSeeking)) {
-            audioPlayer.pause()
-            navigationButton = null
-            return
-        }
-
         val pivotIndex = sentencePivotIndex(state)
-        playSentenceAt(pivotIndex + offset, source)
+        val currentSentence = state.sentences.getOrNull(pivotIndex) ?: return
+        val selectedBoundary = state.selectedWaveformMarker as?
+            WaveformMarkerSelection.SentenceBoundary
+        val effectivePositionMs = if (selectedBoundary != null) {
+            currentSentence.startTimeMs
+        } else {
+            state.currentPositionMs
+        }
+        val isAtCurrentStart = cursorAtSentenceStartId == currentSentence.id ||
+            effectivePositionMs <= currentSentence.startTimeMs
+        val targetIndex = if (!isAtCurrentStart) {
+            pivotIndex
+        } else {
+            pivotIndex - 1
+        }
+        moveToSentence(targetIndex, shouldPlay)
     }
 
-    private fun playSentence(sentenceId: Long, source: NavigationButton?) {
+    private fun navigateNext(shouldPlay: Boolean) {
+        val state = _uiState.value
+        if (!state.isPrepared) return
+        moveToSentence(sentencePivotIndex(state) + 1, shouldPlay)
+    }
+
+    private fun playSentence(sentenceId: Long) {
         val index = _uiState.value.sentences.indexOfFirst { it.id == sentenceId }
-        playSentenceAt(index, source)
+        playSentenceAt(index)
     }
 
-    private fun playSentenceAt(index: Int, source: NavigationButton?) {
+    private fun playSentenceAt(index: Int) {
+        moveToSentence(index, shouldPlay = true)
+    }
+
+    private fun moveToSentence(index: Int, shouldPlay: Boolean) {
         val state = _uiState.value
         val sentence = state.sentences.getOrNull(index) ?: return
+        stopMarkerAutoScroll()
         focusedSentenceId = sentence.id
-        navigationButton = source
+        cursorAtSentenceStartId = sentence.id.takeUnless { shouldPlay }
         isUserSeeking = false
         resumeAfterUserSeek = false
         _uiState.update { currentState ->
@@ -223,7 +285,6 @@ class PracticeViewModel(
                 currentState.copy(
                     currentPositionMs = sentence.startTimeMs,
                     activeSentenceId = sentence.id,
-                    activeNavigationButton = source,
                     selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
                     isDraggingWaveformMarker = false,
                     waveformWindowStartMs = centeredWindowStart(
@@ -234,7 +295,11 @@ class PracticeViewModel(
                 )
             )
         }
-        audioPlayer.playRange(sentence.startTimeMs, sentence.endTimeMs)
+        if (shouldPlay) {
+            audioPlayer.playRange(sentence.startTimeMs, sentence.endTimeMs)
+        } else {
+            audioPlayer.seekTo(sentence.startTimeMs, playWhenReady = false)
+        }
     }
 
     private fun previewSeek(positionMs: Long) {
@@ -245,7 +310,7 @@ class PracticeViewModel(
             audioPlayer.pause()
             isUserSeeking = true
             focusedSentenceId = null
-            navigationButton = null
+            cursorAtSentenceStartId = null
         }
         val target = positionMs.coerceIn(0L, state.durationMs)
         _uiState.update { currentState ->
@@ -253,7 +318,6 @@ class PracticeViewModel(
                 currentState.copy(
                     currentPositionMs = target,
                     isSeeking = true,
-                    activeNavigationButton = null,
                     selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
                     waveformWindowStartMs = keepPositionVisible(
                         positionMs = target,
@@ -310,6 +374,7 @@ class PracticeViewModel(
             isUserSeeking = false
             resumeAfterUserSeek = false
             focusedSentenceId = validMarker.rightSentenceId
+            cursorAtSentenceStartId = null
             pausePlayback()
         }
         _uiState.update {
@@ -575,9 +640,17 @@ class PracticeViewModel(
             state.sentences.any { it.id == focusedId }
         } ?: sentenceAt(state.sentences, state.currentPositionMs)?.id
         val pivotIndex = state.sentences.indexOfFirst { it.id == activeId }
+        val activeSentence = state.sentences.getOrNull(pivotIndex)
+        val boundaryIsSelected = state.selectedWaveformMarker is
+            WaveformMarkerSelection.SentenceBoundary
+        val canRestartCurrent = activeSentence != null &&
+            !boundaryIsSelected &&
+            cursorAtSentenceStartId != activeSentence.id &&
+            state.currentPositionMs > activeSentence.startTimeMs
         return state.copy(
             activeSentenceId = activeId,
-            canGoPrevious = state.isPrepared && pivotIndex > 0,
+            canGoPrevious = state.isPrepared && pivotIndex >= 0 &&
+                (canRestartCurrent || pivotIndex > 0),
             canGoNext = state.isPrepared && pivotIndex >= 0 &&
                 pivotIndex < state.sentences.lastIndex
         )
@@ -638,7 +711,7 @@ class PracticeViewModel(
         waveformJob = null
         selectedContentId = null
         focusedSentenceId = null
-        navigationButton = null
+        cursorAtSentenceStartId = null
         persistedSentences = emptyList()
         audioPlayer.release()
         _uiState.value = PracticeUiState()
@@ -647,7 +720,6 @@ class PracticeViewModel(
     override fun onCleared() {
         stopMarkerAutoScroll()
         audioPlayer.release()
-        super.onCleared()
     }
 
     companion object {

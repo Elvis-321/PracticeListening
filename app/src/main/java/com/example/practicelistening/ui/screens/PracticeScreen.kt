@@ -16,13 +16,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Visibility
@@ -49,7 +50,6 @@ import com.example.practicelistening.ui.components.AudioWaveform
 import com.example.practicelistening.ui.components.TimedSentenceItem
 import com.example.practicelistening.ui.components.WaveformMarker
 import com.example.practicelistening.ui.components.WaveformMarkerType
-import com.example.practicelistening.ui.practice.NavigationButton
 import com.example.practicelistening.ui.practice.PracticeAction
 import com.example.practicelistening.ui.practice.PracticeUiState
 import com.example.practicelistening.ui.practice.WaveformMarkerSelection
@@ -236,13 +236,15 @@ fun PracticeScreen(
             enabled = state.isPrepared,
             previousEnabled = state.canGoPrevious,
             nextEnabled = state.canGoNext,
-            previousButtonShowsStop =
-                state.activeNavigationButton == NavigationButton.Previous,
-            nextButtonShowsStop =
-                state.activeNavigationButton == NavigationButton.Next,
+            onPreviousAndPlayClick = {
+                onAction(PracticeAction.PreviousSentenceAndPlay)
+            },
             onPlayPause = { onAction(PracticeAction.PlayPause) },
             onPreviousClick = { onAction(PracticeAction.PreviousSentence) },
             onNextClick = { onAction(PracticeAction.NextSentence) },
+            onNextAndPlayClick = {
+                onAction(PracticeAction.NextSentenceAndPlay)
+            },
             modifier = Modifier.padding(
                 top = AppSpacing.compact,
                 bottom = AppSpacing.itemGap
@@ -377,11 +379,11 @@ private fun PlaybackControls(
     enabled: Boolean,
     previousEnabled: Boolean,
     nextEnabled: Boolean,
-    previousButtonShowsStop: Boolean,
-    nextButtonShowsStop: Boolean,
+    onPreviousAndPlayClick: () -> Unit,
     onPlayPause: () -> Unit,
     onPreviousClick: () -> Unit,
     onNextClick: () -> Unit,
+    onNextAndPlayClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -390,28 +392,31 @@ private fun PlaybackControls(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
-            onClick = onPreviousClick,
+            onClick = onPreviousAndPlayClick,
             enabled = previousEnabled,
-            modifier = Modifier.size(56.dp)
+            modifier = Modifier.size(52.dp)
         ) {
             Icon(
-                imageVector = if (previousButtonShowsStop) {
-                    Icons.Default.Stop
-                } else {
-                    Icons.Default.SkipPrevious
-                },
-                contentDescription = if (previousButtonShowsStop) {
-                    "Detener pista anterior"
-                } else {
-                    "Oración anterior"
-                },
+                imageVector = Icons.Default.SkipPrevious,
+                contentDescription = "Ir atrás y reproducir",
                 modifier = Modifier.size(32.dp)
+            )
+        }
+        IconButton(
+            onClick = onPreviousClick,
+            enabled = previousEnabled,
+            modifier = Modifier.size(48.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                contentDescription = "Ir atrás",
+                modifier = Modifier.size(30.dp)
             )
         }
         IconButton(
             onClick = onPlayPause,
             enabled = enabled,
-            modifier = Modifier.size(67.dp)
+            modifier = Modifier.size(64.dp)
         ) {
             Icon(
                 imageVector = if (isPlaying) {
@@ -426,19 +431,22 @@ private fun PlaybackControls(
         IconButton(
             onClick = onNextClick,
             enabled = nextEnabled,
-            modifier = Modifier.size(56.dp)
+            modifier = Modifier.size(48.dp)
         ) {
             Icon(
-                imageVector = if (nextButtonShowsStop) {
-                    Icons.Default.Stop
-                } else {
-                    Icons.Default.SkipNext
-                },
-                contentDescription = if (nextButtonShowsStop) {
-                    "Detener pista siguiente"
-                } else {
-                    "Oración siguiente"
-                },
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Ir a la siguiente oración",
+                modifier = Modifier.size(30.dp)
+            )
+        }
+        IconButton(
+            onClick = onNextAndPlayClick,
+            enabled = nextEnabled,
+            modifier = Modifier.size(52.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.SkipNext,
+                contentDescription = "Ir a la siguiente oración y reproducir",
                 modifier = Modifier.size(32.dp)
             )
         }

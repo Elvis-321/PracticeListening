@@ -10,14 +10,29 @@ data class AudioPlayerState(
     val isPlaying: Boolean = false,
     val isSeeking: Boolean = false,
     val playbackRange: LongRange? = null,
+    val activeSentenceId: Long? = null,
     val errorMessage: String? = null
+)
+
+data class AudioSentence(
+    val id: Long,
+    val startTimeMs: Long,
+    val endTimeMs: Long,
+    val text: String
+)
+
+data class AudioPractice(
+    val contentId: Long,
+    val title: String,
+    val mediaUri: String,
+    val durationMs: Long,
+    val sentences: List<AudioSentence>
 )
 
 interface AudioPlayerController {
     val state: StateFlow<AudioPlayerState>
 
-    fun load(mediaUri: String)
-    fun play()
+    fun setPractice(practice: AudioPractice)
     fun pause()
     fun seekTo(positionMs: Long, playWhenReady: Boolean = false)
     fun playRange(startMs: Long, endMs: Long)
