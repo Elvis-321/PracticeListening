@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +52,8 @@ import com.example.practicelistening.ui.components.TimedSentenceItem
 import com.example.practicelistening.ui.components.SentenceEditorDialog
 import com.example.practicelistening.ui.components.WaveformMarker
 import com.example.practicelistening.ui.components.WaveformMarkerType
+import com.example.practicelistening.ui.components.WaveformRegion
+import com.example.practicelistening.ui.components.WaveformRegionType
 import com.example.practicelistening.ui.practice.PracticeAction
 import com.example.practicelistening.ui.practice.PracticeUiState
 import com.example.practicelistening.ui.practice.WaveformMarkerSelection
@@ -118,6 +121,29 @@ fun PracticeScreen(
             (timeMs - windowStartMs).toFloat() / visibleWindowDurationMs
         }
         .filter { it in 0f..1f }
+    val sentenceRegions = state.sentences.mapNotNull { sentence ->
+        val regionType = when {
+            sentence.id == state.activeSentenceId -> WaveformRegionType.ActiveSentence
+            sentence.isHighlighted -> WaveformRegionType.HighlightedSentence
+            else -> null
+        } ?: return@mapNotNull null
+        val visibleStartMs = maxOf(sentence.startTimeMs, windowStartMs)
+        val visibleEndMs = minOf(
+            sentence.endTimeMs,
+            windowStartMs + visibleWindowDurationMs
+        )
+        if (visibleEndMs <= visibleStartMs) return@mapNotNull null
+
+        WaveformRegion(
+            startProgress = (
+                visibleStartMs - windowStartMs
+            ).toFloat() / visibleWindowDurationMs,
+            endProgress = (
+                visibleEndMs - windowStartMs
+            ).toFloat() / visibleWindowDurationMs,
+            type = regionType
+        )
+    }
     val markerSelections = buildMap<String, WaveformMarkerSelection> {
         state.sentences.zipWithNext().forEach { (leftSentence, rightSentence) ->
             val marker = WaveformMarkerSelection.SentenceBoundary(
@@ -185,6 +211,11 @@ fun PracticeScreen(
             windowDurationMs = state.waveformWindowMs,
             intervalMarkers = intervalMarkers,
             intervalColor = MaterialTheme.colorScheme.tertiary,
+            sentenceRegions = sentenceRegions,
+            activeSentenceRegionColor = MaterialTheme.colorScheme.primary.copy(
+                alpha = 0.18f
+            ),
+            highlightedSentenceRegionColor = HIGHLIGHTED_SENTENCE_REGION_COLOR,
             interactiveMarkers = interactiveMarkers,
             onZoomChange = {
                 onAction(PracticeAction.ChangeWaveformZoom(it))
@@ -404,6 +435,7 @@ private fun boundaryMarkerId(leftSentenceId: Long, rightSentenceId: Long): Strin
 }
 
 private const val PLAYBACK_CURSOR_MARKER_ID = "playback_cursor"
+private val HIGHLIGHTED_SENTENCE_REGION_COLOR = Color(0x66FFB300)
 
 @Composable
 private fun PlaybackControls(

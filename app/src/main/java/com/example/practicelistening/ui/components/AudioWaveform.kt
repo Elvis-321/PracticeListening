@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.AnnotatedString
@@ -38,6 +40,17 @@ enum class WaveformMarkerType {
     SentenceBoundary
 }
 
+data class WaveformRegion(
+    val startProgress: Float,
+    val endProgress: Float,
+    val type: WaveformRegionType
+)
+
+enum class WaveformRegionType {
+    ActiveSentence,
+    HighlightedSentence
+}
+
 @Composable
 fun AudioWaveform(
     modifier: Modifier = Modifier,
@@ -49,6 +62,9 @@ fun AudioWaveform(
     onZoomChange: (Long) -> Unit = {},
     intervalMarkers: List<Float> = emptyList(),
     intervalColor: Color = color,
+    sentenceRegions: List<WaveformRegion> = emptyList(),
+    activeSentenceRegionColor: Color = color.copy(alpha = 0.16f),
+    highlightedSentenceRegionColor: Color = intervalColor.copy(alpha = 0.16f),
     interactiveMarkers: List<WaveformMarker> = emptyList(),
     onMarkerSelected: (String) -> Unit = {},
     onMarkerDragged: (String, Float) -> Unit = { _, _ -> },
@@ -212,6 +228,32 @@ fun AudioWaveform(
         ) {
             val centerY = size.height / 2
             val spacing = size.width / visibleAmplitudes.size
+
+            sentenceRegions
+                .sortedBy { region ->
+                    when (region.type) {
+                        WaveformRegionType.HighlightedSentence -> 0
+                        WaveformRegionType.ActiveSentence -> 1
+                    }
+                }
+                .forEach { region ->
+                    val startX = size.width * region.startProgress.coerceIn(0f, 1f)
+                    val endX = size.width * region.endProgress.coerceIn(0f, 1f)
+                    if (endX > startX) {
+                        drawRect(
+                            color = when (region.type) {
+                                WaveformRegionType.ActiveSentence -> {
+                                    activeSentenceRegionColor
+                                }
+                                WaveformRegionType.HighlightedSentence -> {
+                                    highlightedSentenceRegionColor
+                                }
+                            },
+                            topLeft = Offset(startX, 0f),
+                            size = Size(endX - startX, size.height)
+                        )
+                    }
+                }
 
             visibleAmplitudes.forEachIndexed { index, amplitude ->
                 val x = spacing * index + spacing / 2
