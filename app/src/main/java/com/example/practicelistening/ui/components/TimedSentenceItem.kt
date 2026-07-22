@@ -26,6 +26,7 @@ import com.example.practicelistening.ui.theme.AppSpacing
 @Composable
 fun TimedSentenceItem(
     sentence: TimedSentence,
+    showOriginal: Boolean = true,
     showTranslation: Boolean = true,
     isActive: Boolean = false,
     isHighlighted: Boolean = false,
@@ -57,20 +58,26 @@ fun TimedSentenceItem(
             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
             style = MaterialTheme.typography.labelLarge
         )
-        Spacer(modifier = Modifier.width(AppSpacing.sectionGap))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = sentence.original,
-                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                style = MaterialTheme.typography.bodyLarge
-            )
-            if (showTranslation) {
-                Text(
-                    text = sentence.translation,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+        if (showOriginal || showTranslation) {
+            Spacer(modifier = Modifier.width(AppSpacing.sectionGap))
+            Column(modifier = Modifier.weight(1f)) {
+                if (showOriginal) {
+                    Text(
+                        text = sentence.original,
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+                if (showTranslation) {
+                    Text(
+                        text = sentence.translation,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
             }
+        } else {
+            Spacer(modifier = Modifier.weight(1f))
         }
         if (isHighlighted) {
             Icon(

@@ -22,11 +22,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RemoveRedEye
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -67,7 +69,9 @@ fun PracticeScreen(
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    var showTranslations by remember { mutableStateOf(true) }
+    var sentenceDisplayMode by remember {
+        mutableStateOf(SentenceDisplayMode.TimestampOnly)
+    }
     var sentenceEditorId by remember { mutableStateOf<Long?>(null) }
     val sentenceListState = rememberLazyListState()
     val activeSentenceIndex = state.sentences.indexOfFirst {
@@ -233,8 +237,10 @@ fun PracticeScreen(
             }
         )
         SentenceToolbar(
-            showTranslations = showTranslations,
-            onToggleTranslations = { showTranslations = !showTranslations },
+            displayMode = sentenceDisplayMode,
+            onChangeDisplayMode = {
+                sentenceDisplayMode = sentenceDisplayMode.next()
+            },
             onSplitSentence = { onAction(PracticeAction.SplitCurrentSentence) },
             modifier = Modifier.padding(horizontal = AppSpacing.screenContent)
         )
@@ -256,7 +262,8 @@ fun PracticeScreen(
                         startTimeMs = sentence.startTimeMs,
                         endTimeMs = sentence.endTimeMs
                     ),
-                    showTranslation = showTranslations,
+                    showOriginal = sentenceDisplayMode != SentenceDisplayMode.TimestampOnly,
+                    showTranslation = sentenceDisplayMode == SentenceDisplayMode.All,
                     isActive = sentence.id == state.activeSentenceId,
                     isHighlighted = sentence.isHighlighted,
                     modifier = Modifier.combinedClickable(
@@ -372,8 +379,8 @@ private fun PracticeHeader(
 
 @Composable
 private fun SentenceToolbar(
-    showTranslations: Boolean,
-    onToggleTranslations: () -> Unit,
+    displayMode: SentenceDisplayMode,
+    onChangeDisplayMode: () -> Unit,
     onSplitSentence: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -389,17 +396,19 @@ private fun SentenceToolbar(
             style = MaterialTheme.typography.titleMedium
         )
         Row {
-            IconButton(onClick = onToggleTranslations) {
+            IconButton(onClick = onChangeDisplayMode) {
                 Icon(
-                    imageVector = if (showTranslations) {
-                        Icons.Default.Visibility
-                    } else {
-                        Icons.Default.VisibilityOff
+                    imageVector = when (displayMode) {
+                        SentenceDisplayMode.All -> Icons.Default.Visibility
+                        SentenceDisplayMode.Transcription -> Icons.Default.RemoveRedEye
+                        SentenceDisplayMode.TimestampOnly -> Icons.Default.VisibilityOff
                     },
-                    contentDescription = if (showTranslations) {
-                        "Ocultar traducciones"
-                    } else {
-                        "Mostrar traducciones"
+                    contentDescription = when (displayMode) {
+                        SentenceDisplayMode.All -> "Vista completa"
+                        SentenceDisplayMode.Transcription -> {
+                            "Tiempo y transcripción"
+                        }
+                        SentenceDisplayMode.TimestampOnly -> "Solo tiempo"
                     }
                 )
             }
@@ -428,6 +437,18 @@ private fun SentenceToolbar(
 private fun formatTimestamp(timeMs: Long): String {
     val totalSeconds = timeMs / 1_000
     return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
+}
+
+private enum class SentenceDisplayMode {
+    All,
+    Transcription,
+    TimestampOnly;
+
+    fun next(): SentenceDisplayMode = when (this) {
+        All -> Transcription
+        Transcription -> TimestampOnly
+        TimestampOnly -> All
+    }
 }
 
 private fun boundaryMarkerId(leftSentenceId: Long, rightSentenceId: Long): String {
