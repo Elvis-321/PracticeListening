@@ -22,6 +22,22 @@ class PlaybackService : MediaSessionService() {
         val player = ExoPlayer.Builder(this).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
             setPauseAtEndOfMediaItems(true)
+            addListener(
+                object : Player.Listener {
+                    override fun onEvents(player: Player, events: Player.Events) {
+                        if (
+                            PlaybackCompletionPolicy.shouldReturnToSentenceStart(
+                                isPlaying = player.isPlaying,
+                                playWhenReady = player.playWhenReady,
+                                currentPositionMs = player.currentPosition,
+                                durationMs = player.duration
+                            )
+                        ) {
+                            player.seekTo(player.currentMediaItemIndex, 0L)
+                        }
+                    }
+                }
+            )
         }
         val callback = PlaybackSessionCallback(player)
         mediaSession = MediaSession.Builder(this, player)
@@ -101,23 +117,6 @@ class PlaybackService : MediaSessionService() {
                 )
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
-        }
-
-        @Suppress("OVERRIDE_DEPRECATION")
-        override fun onPlayerCommandRequest(
-            session: MediaSession,
-            controller: MediaSession.ControllerInfo,
-            playerCommand: Int
-        ): Int {
-            if (
-                playerCommand == Player.COMMAND_PLAY_PAUSE &&
-                !player.isPlaying &&
-                player.duration > 0L &&
-                player.currentPosition >= player.duration
-            ) {
-                player.seekTo(player.currentMediaItemIndex, 0L)
-            }
-            return SessionResult.RESULT_SUCCESS
         }
 
         private fun playPrevious() {

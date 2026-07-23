@@ -9,6 +9,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +37,10 @@ class MediaControllerAudioController(
     private var controller: MediaController? = null
     private var practice: AudioPractice? = null
     private var appliedPractice: AudioPractice? = null
+    private var configuredRepeat: Boolean? = null
+    private var pendingPlaybackIntent: Boolean? = null
+    private var playbackCommandVersion = 0L
+    private val waveformPlaybackClock = WaveformPlaybackClock()
     private var progressJob: Job? = null
 
     init {
@@ -59,6 +64,9 @@ class MediaControllerAudioController(
     }
 
     override fun pause() {
+        playbackCommandVersion += 1L
+        pendingPlaybackIntent = false
+        _state.update { it.copy(isPlaybackRequested = false) }
         controller?.pause()
         publishState()
     }
@@ -67,15 +75,27 @@ class MediaControllerAudioController(
         val player = controller ?: return
         val currentPractice = practice ?: return
         val target = findSentenceAt(currentPractice, positionMs) ?: return
+        playbackCommandVersion += 1L
+        pendingPlaybackIntent = playWhenReady
         val index = currentPractice.sentences.indexOf(target)
         val relativePosition = (positionMs - target.startTimeMs)
             .coerceIn(0L, target.endTimeMs - target.startTimeMs)
+        val absolutePosition = target.startTimeMs + relativePosition
+        val waveformPosition = waveformPlaybackClock.reset(
+            positionMs = absolutePosition,
+            sentenceId = target.id,
+            sentenceEndMs = target.endTimeMs,
+            holdUntilPlaying = playWhenReady
+        )
         player.seekTo(index, relativePosition)
+        prepareIfNeeded(player)
         if (playWhenReady) player.play() else player.pause()
         _state.update {
             it.copy(
-                currentPositionMs = target.startTimeMs + relativePosition,
+                currentPositionMs = absolutePosition,
+                waveformPositionMs = waveformPosition,
                 activeSentenceId = target.id,
+                isPlaybackRequested = playWhenReady,
                 isSeeking = true,
                 playbackRange = null
             )
@@ -91,30 +111,38 @@ class MediaControllerAudioController(
             startMs >= it.startTimeMs && startMs < it.endTimeMs
         }
         val sentence = currentPractice.sentences.getOrNull(sentenceIndex) ?: return
+        val commandVersion = ++playbackCommandVersion
+        pendingPlaybackIntent = true
         val relativePosition = (startMs - sentence.startTimeMs)
             .coerceIn(0L, sentence.endTimeMs - sentence.startTimeMs)
-        val repeatCommand = SessionCommand(
-            PlaybackCommands.SET_SENTENCE_REPEAT,
-            Bundle.EMPTY
-        )
-        val commandArguments = Bundle().apply {
-            putBoolean(PlaybackCommands.EXTRA_REPEAT_ENABLED, repeat)
-        }
-        player.sendCustomCommand(repeatCommand, commandArguments).addListener(
-            {
-                player.seekTo(sentenceIndex, relativePosition)
-                player.prepare()
-                player.play()
-            },
-            ContextCompat.getMainExecutor(applicationContext)
+        val absolutePosition = sentence.startTimeMs + relativePosition
+        val waveformPosition = waveformPlaybackClock.reset(
+            positionMs = absolutePosition,
+            sentenceId = sentence.id,
+            sentenceEndMs = sentence.endTimeMs,
+            holdUntilPlaying = true
         )
         _state.update {
             it.copy(
-                currentPositionMs = sentence.startTimeMs + relativePosition,
+                currentPositionMs = absolutePosition,
+                waveformPositionMs = waveformPosition,
                 activeSentenceId = sentence.id,
+                isPlaybackRequested = true,
                 isSeeking = true,
                 playbackRange = sentence.startTimeMs..sentence.endTimeMs
             )
+        }
+        configureRepeat(repeat) {
+            if (
+                controller !== player ||
+                practice != currentPractice ||
+                playbackCommandVersion != commandVersion
+            ) {
+                return@configureRepeat
+            }
+            player.seekTo(sentenceIndex, relativePosition)
+            prepareIfNeeded(player)
+            player.play()
         }
     }
 
@@ -123,6 +151,9 @@ class MediaControllerAudioController(
         controller?.removeListener(playerListener)
         controller?.release()
         controller = null
+        configuredRepeat = null
+        pendingPlaybackIntent = null
+        playbackCommandVersion += 1L
         controllerFuture?.let { future ->
             if (!future.isDone) future.cancel(true)
         }
@@ -171,7 +202,8 @@ class MediaControllerAudioController(
         val previousPosition = player.currentPosition.coerceAtLeast(0L).takeIf {
             belongsToSamePractice
         } ?: 0L
-        val wasPlaying = player.playWhenReady && belongsToSamePractice
+        val wasPlaybackRequested = _state.value.isPlaybackRequested &&
+            belongsToSamePractice
         val items = currentPractice.sentences.mapIndexed { index, sentence ->
             MediaItem.Builder()
                 .setMediaId(sentence.id.toString())
@@ -198,9 +230,17 @@ class MediaControllerAudioController(
         val restoredPosition = previousPosition.coerceAtMost(
             currentPractice.sentences[restoredIndex].let { it.endTimeMs - it.startTimeMs }
         )
+        val restoredSentence = currentPractice.sentences[restoredIndex]
+        waveformPlaybackClock.reset(
+            positionMs = restoredSentence.startTimeMs + restoredPosition,
+            sentenceId = restoredSentence.id,
+            sentenceEndMs = restoredSentence.endTimeMs,
+            holdUntilPlaying = wasPlaybackRequested
+        )
+        pendingPlaybackIntent = wasPlaybackRequested
         player.setMediaItems(items, restoredIndex, restoredPosition)
         player.prepare()
-        player.playWhenReady = wasPlaying
+        player.playWhenReady = wasPlaybackRequested
         appliedPractice = currentPractice
         publishState()
     }
@@ -214,14 +254,27 @@ class MediaControllerAudioController(
         val absolutePosition = sentence?.let {
             (it.startTimeMs + relativePosition).coerceAtMost(it.endTimeMs)
         } ?: 0L
+        if (pendingPlaybackIntent == player.playWhenReady) {
+            pendingPlaybackIntent = null
+        }
+        val isPlaybackRequested = pendingPlaybackIntent ?: player.playWhenReady
+        val waveformPosition = waveformPlaybackClock.update(
+            actualPositionMs = absolutePosition,
+            sentenceId = sentence?.id,
+            sentenceEndMs = sentence?.endTimeMs ?: currentPractice.durationMs,
+            isPlaying = player.isPlaying,
+            isPlaybackRequested = isPlaybackRequested
+        )
         _state.update { previous ->
             previous.copy(
                 mediaUri = currentPractice.mediaUri,
                 durationMs = currentPractice.durationMs,
                 currentPositionMs = absolutePosition,
+                waveformPositionMs = waveformPosition,
                 activeSentenceId = sentence?.id,
                 isPrepared = player.playbackState != Player.STATE_IDLE && player.mediaItemCount > 0,
                 isPlaying = player.isPlaying,
+                isPlaybackRequested = isPlaybackRequested,
                 isSeeking = player.playbackState == Player.STATE_BUFFERING,
                 playbackRange = sentence?.let { it.startTimeMs..it.endTimeMs },
                 errorMessage = player.playerError?.message
@@ -243,6 +296,42 @@ class MediaControllerAudioController(
         return practice.sentences.firstOrNull {
             positionMs >= it.startTimeMs && positionMs < it.endTimeMs
         } ?: practice.sentences.lastOrNull()?.takeIf { positionMs == it.endTimeMs }
+    }
+
+    private fun prepareIfNeeded(player: Player) {
+        if (player.playbackState == Player.STATE_IDLE) {
+            player.prepare()
+        }
+    }
+
+    private fun configureRepeat(
+        repeat: Boolean,
+        onConfigured: () -> Unit
+    ) {
+        val player = controller ?: return
+        if (configuredRepeat == repeat) {
+            onConfigured()
+            return
+        }
+
+        val command = SessionCommand(
+            PlaybackCommands.SET_SENTENCE_REPEAT,
+            Bundle.EMPTY
+        )
+        val arguments = Bundle().apply {
+            putBoolean(PlaybackCommands.EXTRA_REPEAT_ENABLED, repeat)
+        }
+        val resultFuture = player.sendCustomCommand(command, arguments)
+        resultFuture.addListener(
+            {
+                val result = runCatching { resultFuture.get() }.getOrNull()
+                if (result?.resultCode == SessionResult.RESULT_SUCCESS) {
+                    configuredRepeat = repeat
+                }
+                onConfigured()
+            },
+            ContextCompat.getMainExecutor(applicationContext)
+        )
     }
 
     private val playerListener = object : Player.Listener {

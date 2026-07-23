@@ -131,7 +131,7 @@ fun PracticeScreen(
         state.waveformWindowMs
     }.coerceAtLeast(1L)
     val cursorProgress = WaveformCoordinates.progressForTime(
-        timeMs = state.currentPositionMs,
+        timeMs = state.waveformCursorPositionMs,
         windowStartMs = windowStartMs,
         windowDurationMs = visibleWindowDurationMs
     ).coerceIn(0f, 1f)
@@ -354,7 +354,7 @@ fun PracticeScreen(
             }
         }
         PlaybackControls(
-            isPlaying = state.isPlaying,
+            isPlaybackRequested = state.isPlaybackRequested,
             enabled = state.isPrepared,
             previousAndPlayEnabled = state.canPlayPrevious,
             previousEnabled = state.canNavigatePrevious,
@@ -571,7 +571,7 @@ private const val PLAYBACK_CURSOR_MARKER_ID = "playback_cursor"
 
 @Composable
 private fun PlaybackControls(
-    isPlaying: Boolean,
+    isPlaybackRequested: Boolean,
     enabled: Boolean,
     previousAndPlayEnabled: Boolean,
     previousEnabled: Boolean,
@@ -617,12 +617,16 @@ private fun PlaybackControls(
             modifier = Modifier.size(64.dp)
         ) {
             Icon(
-                imageVector = if (isPlaying) {
+                imageVector = if (isPlaybackRequested) {
                     Icons.Default.Pause
                 } else {
                     Icons.Default.PlayArrow
                 },
-                contentDescription = if (isPlaying) "Pausar" else "Reproducir",
+                contentDescription = if (isPlaybackRequested) {
+                    "Pausar"
+                } else {
+                    "Reproducir"
+                },
                 modifier = Modifier.size(42.dp)
             )
         }
