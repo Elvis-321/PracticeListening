@@ -1,6 +1,7 @@
 package com.example.practicelistening.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,70 +47,61 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.example.practicelistening.domain.model.ThemeVariant
+import com.example.practicelistening.domain.model.ThemeMode
+import com.example.practicelistening.domain.model.ThemePalette
+import com.example.practicelistening.domain.model.ThemePreference
+import com.example.practicelistening.ui.components.AppTitleHeader
 import com.example.practicelistening.ui.theme.AppSpacing
 import com.example.practicelistening.ui.theme.previewColors
 
-private val lightThemes = listOf(
-    ThemeVariant.LightBlue,
-    ThemeVariant.LightGreen,
-    ThemeVariant.LightOrange
-)
-
-private val darkThemes = listOf(
-    ThemeVariant.DarkPurple,
-    ThemeVariant.DarkTeal
-)
-
-@Suppress("UNUSED_PARAMETER")
 @Composable
 fun SettingsScreen(
-    selectedTheme: ThemeVariant,
-    onThemeSelected: (ThemeVariant) -> Unit,
+    themePreference: ThemePreference,
+    onThemeModeSelected: (ThemeMode) -> Unit,
+    onThemePaletteSelected: (ThemePalette) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var expandedSections by remember {
         mutableStateOf(emptySet<SettingsSection>())
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            horizontal = AppSpacing.screenContent,
-            vertical = AppSpacing.itemGap
-        ),
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
-    ) {
-        item {
-            Text(
-                text = "Ajustes",
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.padding(bottom = AppSpacing.itemGap)
-            )
-        }
-        items(SettingsSection.entries, key = { it.name }) { section ->
-            ExpandableSettingsSection(
-                section = section,
-                expanded = section in expandedSections,
-                onToggle = {
-                    expandedSections = if (section in expandedSections) {
-                        expandedSections - section
-                    } else {
-                        expandedSections + section
+    Column(modifier = modifier.fillMaxSize()) {
+        AppTitleHeader(title = "Ajustes")
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(
+                horizontal = AppSpacing.screenContent,
+                vertical = AppSpacing.itemGap
+            ),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
+        ) {
+            items(SettingsSection.entries, key = { it.name }) { section ->
+                ExpandableSettingsSection(
+                    section = section,
+                    expanded = section in expandedSections,
+                    onToggle = {
+                        expandedSections = if (section in expandedSections) {
+                            expandedSections - section
+                        } else {
+                            expandedSections + section
+                        }
                     }
-                }
-            ) {
-                when (section) {
-                    SettingsSection.Themes -> ThemesContent(selectedTheme)
-                    SettingsSection.Sync -> SynchronizationContent()
-                    SettingsSection.Playback -> PlaybackContent()
-                    SettingsSection.Audio -> AudioContent()
-                    SettingsSection.Languages -> LanguagesContent()
-                    SettingsSection.Storage -> StorageContent()
-                    SettingsSection.About -> AboutContent()
+                ) {
+                    when (section) {
+                        SettingsSection.Themes -> ThemesContent(
+                            preference = themePreference,
+                            onModeSelected = onThemeModeSelected,
+                            onPaletteSelected = onThemePaletteSelected
+                        )
+                        SettingsSection.Sync -> SynchronizationContent()
+                        SettingsSection.Playback -> PlaybackContent()
+                        SettingsSection.Audio -> AudioContent()
+                        SettingsSection.Languages -> LanguagesContent()
+                        SettingsSection.Storage -> StorageContent()
+                        SettingsSection.About -> AboutContent()
+                    }
                 }
             }
         }
@@ -178,37 +170,114 @@ private fun ExpandableSettingsSection(
 }
 
 @Composable
-private fun ThemesContent(selectedTheme: ThemeVariant) {
-    ThemeGroup("Claro", lightThemes, selectedTheme)
-    ThemeGroup("Oscuro", darkThemes, selectedTheme)
-}
-
-@Composable
-private fun ThemeGroup(
-    title: String,
-    themes: List<ThemeVariant>,
-    selectedTheme: ThemeVariant
+private fun ThemesContent(
+    preference: ThemePreference,
+    onModeSelected: (ThemeMode) -> Unit,
+    onPaletteSelected: (ThemePalette) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        themes.forEach { theme ->
-            ThemeOption(
-                theme = theme,
-                selected = theme == selectedTheme
+    Text(
+        text = "Apariencia",
+        style = MaterialTheme.typography.titleSmall
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.compact)
+    ) {
+        ThemeMode.entries.forEach { mode ->
+            ThemeModeOption(
+                mode = mode,
+                selected = mode == preference.mode,
+                onClick = { onModeSelected(mode) },
+                modifier = Modifier.weight(1f)
             )
         }
+    }
+    Text(
+        text = "Sistema alterna automáticamente entre la versión clara y oscura.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    HorizontalDivider(modifier = Modifier.padding(vertical = AppSpacing.compact))
+    Text(
+        text = "Paleta",
+        style = MaterialTheme.typography.titleSmall
+    )
+    Text(
+        text = "Cada paleta incluye una apariencia clara y otra oscura.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    ThemePalette.entries.forEach { palette ->
+        ThemePaletteOption(
+            palette = palette,
+            selected = palette == preference.palette,
+            onClick = { onPaletteSelected(palette) }
+        )
     }
 }
 
 @Composable
-private fun ThemeOption(
-    theme: ThemeVariant,
-    selected: Boolean
+private fun ThemeModeOption(
+    mode: ThemeMode,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        contentColor = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outline
+            }
+        )
+    ) {
+        Text(
+            text = mode.label,
+            modifier = Modifier.padding(
+                horizontal = AppSpacing.compact,
+                vertical = AppSpacing.itemGap
+            ),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = MaterialTheme.typography.labelLarge
+        )
+    }
+}
+
+@Composable
+private fun ThemePaletteOption(
+    palette: ThemePalette,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        border = if (selected) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        }
     ) {
         Row(
             modifier = Modifier
@@ -216,26 +285,46 @@ private fun ThemeOption(
                 .padding(AppSpacing.cardContent),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ThemePreview(theme)
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.compact)) {
+                ThemePreview(
+                    label = "Claro",
+                    colors = palette.previewColors(dark = false)
+                )
+                ThemePreview(
+                    label = "Oscuro",
+                    colors = palette.previewColors(dark = true)
+                )
+            }
             Text(
-                text = theme.label,
+                text = palette.label,
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = AppSpacing.cardContent),
                 style = MaterialTheme.typography.bodyLarge
             )
-            RadioButton(selected = selected, onClick = null)
+            RadioButton(selected = selected, onClick = onClick)
         }
     }
 }
 
 @Composable
-private fun ThemePreview(theme: ThemeVariant) {
-    Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.compact)) {
-        theme.previewColors.forEach { color ->
+private fun ThemePreview(
+    label: String,
+    colors: List<androidx.compose.ui.graphics.Color>
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.compact),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.size(width = 42.dp, height = 20.dp),
+            style = MaterialTheme.typography.labelSmall
+        )
+        colors.forEach { color ->
             Spacer(
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(20.dp)
                     .clip(CircleShape)
                     .background(color)
             )

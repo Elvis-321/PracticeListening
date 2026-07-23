@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.practicelistening.data.repository.ThemeRepository
-import com.example.practicelistening.domain.model.ThemeVariant
+import com.example.practicelistening.domain.model.ThemeMode
+import com.example.practicelistening.domain.model.ThemePalette
+import com.example.practicelistening.domain.model.ThemePreference
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -13,15 +15,21 @@ import kotlinx.coroutines.launch
 class ThemeViewModel(
     private val repository: ThemeRepository
 ) : ViewModel() {
-    val selectedTheme: StateFlow<ThemeVariant> = repository.selectedTheme.stateIn(
+    val themePreference: StateFlow<ThemePreference> = repository.themePreference.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = ThemeVariant.LightBlue
+        initialValue = ThemePreference()
     )
 
-    fun selectTheme(theme: ThemeVariant) {
+    fun selectMode(mode: ThemeMode) {
         viewModelScope.launch {
-            repository.selectTheme(theme)
+            repository.selectMode(mode)
+        }
+    }
+
+    fun selectPalette(palette: ThemePalette) {
+        viewModelScope.launch {
+            repository.selectPalette(palette)
         }
     }
 }

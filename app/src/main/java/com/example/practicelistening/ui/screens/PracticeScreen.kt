@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.practicelistening.model.TimedSentence
+import com.example.practicelistening.ui.components.AppScreenHeader
 import com.example.practicelistening.ui.components.TimedSentenceItem
 import com.example.practicelistening.ui.components.SentenceEditorDialog
 import com.example.waveform.InteractiveWaveform
@@ -244,8 +245,7 @@ fun PracticeScreen(
             onModeSelected = { mode ->
                 onAction(PracticeAction.ChangePracticeMode(mode))
                 menuExpanded = false
-            },
-            modifier = Modifier.padding(horizontal = AppSpacing.surfaceEdge)
+            }
         )
         Column(
             modifier = Modifier.padding(
@@ -492,11 +492,12 @@ private fun PracticeHeader(
     onModeSelected: (PracticeMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.SpaceBetween
+    AppScreenHeader(
+        modifier = modifier,
+        contentPadding = PaddingValues(
+            horizontal = AppSpacing.surfaceEdge,
+            vertical = 0.dp
+        )
     ) {
         IconButton(onClick = onBack) {
             Icon(

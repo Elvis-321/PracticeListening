@@ -41,23 +41,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.example.practicelistening.domain.importing.MediaImportProgress
 import com.example.practicelistening.domain.importing.MediaImportStage
 import com.example.practicelistening.domain.model.ContentLevel
 import com.example.practicelistening.domain.model.ListeningContent
+import com.example.practicelistening.ui.components.AppTitleHeader
+import com.example.practicelistening.ui.theme.AppTheme
 import com.example.practicelistening.ui.theme.AppSpacing
 import com.example.practicelistening.ui.theme.AppSemanticColors
-
-private val cardColors = listOf(
-    Color(0xFFE3F2FD),
-    Color(0xFFE8F5E9),
-    Color(0xFFFFF3E0),
-    Color(0xFFF3E5F5),
-    Color(0xFFFFEBEE)
-)
 
 @Composable
 fun HomeScreen(
@@ -71,22 +64,13 @@ fun HomeScreen(
 ) {
     var contentToEdit by remember { mutableStateOf<ListeningContent?>(null) }
     var contentToDelete by remember { mutableStateOf<ListeningContent?>(null) }
+    val cardColors = AppTheme.colors.cardColors
 
     Column(
         modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "Mis prácticas",
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = AppSpacing.screenContent,
-                    vertical = AppSpacing.itemGap
-                ),
-            textAlign = TextAlign.Center
-        )
+        AppTitleHeader(title = "Mis prácticas")
         IconButton(onClick = onAddPractice) {
             Icon(
                 imageVector = Icons.Default.Add,
@@ -197,7 +181,7 @@ private fun PracticeCard(
             .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
             containerColor = color,
-            contentColor = Color(0xFF1C1B1F)
+            contentColor = AppTheme.colors.cardContentColor
         ),
         border = if (isLoadedInPractice) {
             BorderStroke(

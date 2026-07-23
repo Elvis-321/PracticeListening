@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,7 +37,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.practicelistening.domain.model.ListeningContent
-import com.example.practicelistening.domain.model.ThemeVariant
+import com.example.practicelistening.domain.model.ThemeMode
+import com.example.practicelistening.domain.model.ThemePalette
+import com.example.practicelistening.domain.model.ThemePreference
 import com.example.practicelistening.ui.home.HomeScreen
 import com.example.practicelistening.ui.home.HomeViewModel
 import com.example.practicelistening.ui.home.HomeViewModelFactory
@@ -78,11 +81,12 @@ class MainActivity : ComponentActivity() {
                     ThemeViewModelFactory(appContainer.themeRepository)
                 }
             )
-            val selectedTheme by themeViewModel.selectedTheme.collectAsStateWithLifecycle()
-            PracticeListeningTheme(themeVariant = selectedTheme) {
+            val themePreference by themeViewModel.themePreference.collectAsStateWithLifecycle()
+            PracticeListeningTheme(preference = themePreference) {
                 PracticeListeningApp(
-                    selectedTheme = selectedTheme,
-                    onThemeSelected = themeViewModel::selectTheme
+                    themePreference = themePreference,
+                    onThemeModeSelected = themeViewModel::selectMode,
+                    onThemePaletteSelected = themeViewModel::selectPalette
                 )
             }
         }
@@ -91,8 +95,9 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun PracticeListeningApp(
-    selectedTheme: ThemeVariant = ThemeVariant.LightBlue,
-    onThemeSelected: (ThemeVariant) -> Unit = {}
+    themePreference: ThemePreference = ThemePreference(),
+    onThemeModeSelected: (ThemeMode) -> Unit = {},
+    onThemePaletteSelected: (ThemePalette) -> Unit = {}
 ) {
     var selectedItem by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
@@ -129,6 +134,8 @@ fun PracticeListeningApp(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         bottomBar = {
             AppNavigationBar(
                 selectedItem = selectedItem,
@@ -143,8 +150,9 @@ fun PracticeListeningApp(
     ) { innerPadding ->
         NavigationScreen(
             selectedItem = selectedItem,
-            selectedTheme = selectedTheme,
-            onThemeSelected = onThemeSelected,
+            themePreference = themePreference,
+            onThemeModeSelected = onThemeModeSelected,
+            onThemePaletteSelected = onThemePaletteSelected,
             onAddPractice = {
                 filePicker.launch(arrayOf("audio/*", "video/*"))
             },
@@ -191,7 +199,14 @@ private fun AppNavigationBar(
                         contentDescription = item.label
                     )
                 },
-                label = { Text(item.label) }
+                label = { Text(item.label) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.onPrimary,
+                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f),
+                    unselectedTextColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f)
+                )
             )
         }
     }
@@ -200,8 +215,9 @@ private fun AppNavigationBar(
 @Composable
 private fun NavigationScreen(
     selectedItem: Int,
-    selectedTheme: ThemeVariant,
-    onThemeSelected: (ThemeVariant) -> Unit,
+    themePreference: ThemePreference,
+    onThemeModeSelected: (ThemeMode) -> Unit,
+    onThemePaletteSelected: (ThemePalette) -> Unit,
     onAddPractice: () -> Unit,
     onUpdateContent: (ListeningContent) -> Unit,
     onDeleteContent: (ListeningContent) -> Unit,
@@ -229,8 +245,9 @@ private fun NavigationScreen(
             modifier = modifier
         )
         SETTINGS_INDEX -> SettingsScreen(
-            selectedTheme = selectedTheme,
-            onThemeSelected = onThemeSelected,
+            themePreference = themePreference,
+            onThemeModeSelected = onThemeModeSelected,
+            onThemePaletteSelected = onThemePaletteSelected,
             modifier = modifier
         )
     }
