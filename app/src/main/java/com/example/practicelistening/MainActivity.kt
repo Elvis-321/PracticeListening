@@ -215,6 +215,7 @@ private fun NavigationScreen(
     when (selectedItem) {
         HOME_INDEX -> HomeScreen(
             contents = contents,
+            loadedContentId = practiceState.content?.id,
             onAddPractice = onAddPractice,
             onUpdateContent = onUpdateContent,
             onDeleteContent = onDeleteContent,

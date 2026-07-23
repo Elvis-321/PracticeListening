@@ -1,5 +1,6 @@
 package com.example.practicelistening.ui.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.example.practicelistening.domain.importing.MediaImportProgress
 import com.example.practicelistening.domain.importing.MediaImportStage
@@ -60,6 +62,7 @@ private val cardColors = listOf(
 @Composable
 fun HomeScreen(
     contents: List<ListeningContent>,
+    loadedContentId: Long?,
     onAddPractice: () -> Unit,
     onUpdateContent: (ListeningContent) -> Unit,
     onDeleteContent: (ListeningContent) -> Unit,
@@ -104,6 +107,7 @@ fun HomeScreen(
                 PracticeCard(
                     content = content,
                     color = cardColors[index % cardColors.size],
+                    isLoadedInPractice = content.id == loadedContentId,
                     onEdit = { contentToEdit = content },
                     onDelete = { contentToDelete = content },
                     onClick = { onContentSelected(content) }
@@ -180,6 +184,7 @@ fun MediaImportProgressDialog(progress: MediaImportProgress) {
 private fun PracticeCard(
     content: ListeningContent,
     color: Color,
+    isLoadedInPractice: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onClick: () -> Unit
@@ -193,7 +198,15 @@ private fun PracticeCard(
         colors = CardDefaults.cardColors(
             containerColor = color,
             contentColor = Color(0xFF1C1B1F)
-        )
+        ),
+        border = if (isLoadedInPractice) {
+            BorderStroke(
+                width = 2.dp,
+                color = MaterialTheme.colorScheme.primary
+            )
+        } else {
+            null
+        }
     ) {
         Row(
             modifier = Modifier
