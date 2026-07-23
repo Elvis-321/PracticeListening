@@ -23,27 +23,77 @@ class SentenceTimelineTest {
     }
 
     @Test
-    fun previousTarget_restartsCurrentSentenceWhenCursorProgressed() {
-        val target = SentenceTimeline.previousTargetIndex(
+    fun previousPlayback_restartsCurrentSentenceAfterThreshold() {
+        val target = SentenceTimeline.previousPlaybackTargetIndex(
             pivotIndex = 1,
             currentSentence = sentences[1],
-            effectivePositionMs = 1_500L,
-            anchoredAtStart = false
+            effectivePositionMs = 1_301L,
+            restartThresholdMs = 300L
         )
 
         assertEquals(1, target)
     }
 
     @Test
-    fun previousTarget_movesBackWhenCursorIsAtStart() {
-        val target = SentenceTimeline.previousTargetIndex(
+    fun previousPlayback_movesBackBeforeThreeHundredMilliseconds() {
+        val target = SentenceTimeline.previousPlaybackTargetIndex(
             pivotIndex = 1,
             currentSentence = sentences[1],
-            effectivePositionMs = 1_000L,
-            anchoredAtStart = true
+            effectivePositionMs = 1_299L,
+            restartThresholdMs = 300L
         )
 
         assertEquals(0, target)
+    }
+
+    @Test
+    fun previousPlayback_restartsCurrentAtExactThreshold() {
+        val target = SentenceTimeline.previousPlaybackTargetIndex(
+            pivotIndex = 1,
+            currentSentence = sentences[1],
+            effectivePositionMs = 1_300L,
+            restartThresholdMs = 300L
+        )
+
+        assertEquals(1, target)
+    }
+
+    @Test
+    fun previousBoundary_movesToCurrentStartWhenCursorIsInsideSentence() {
+        assertEquals(
+            1_000L,
+            SentenceTimeline.previousBoundaryTime(sentences, 1_500L)
+        )
+    }
+
+    @Test
+    fun previousBoundary_skipsCurrentBoundaryWhenCursorIsOnIt() {
+        assertEquals(
+            0L,
+            SentenceTimeline.previousBoundaryTime(sentences, 1_000L)
+        )
+    }
+
+    @Test
+    fun nextBoundary_movesToCurrentEndWhenCursorIsInsideSentence() {
+        assertEquals(
+            2_500L,
+            SentenceTimeline.nextBoundaryTime(sentences, 1_500L)
+        )
+    }
+
+    @Test
+    fun nextBoundary_skipsCurrentBoundaryWhenCursorIsOnIt() {
+        assertEquals(
+            2_500L,
+            SentenceTimeline.nextBoundaryTime(sentences, 1_000L)
+        )
+    }
+
+    @Test
+    fun boundaryNavigation_stopsAtAudioEdges() {
+        assertNull(SentenceTimeline.previousBoundaryTime(sentences, 0L))
+        assertNull(SentenceTimeline.nextBoundaryTime(sentences, 4_000L))
     }
 
     @Test

@@ -292,8 +292,10 @@ fun PracticeScreen(
         PlaybackControls(
             isPlaying = state.isPlaying,
             enabled = state.isPrepared,
-            previousEnabled = state.canGoPrevious,
-            nextEnabled = state.canGoNext,
+            previousAndPlayEnabled = state.canPlayPrevious,
+            previousEnabled = state.canNavigatePrevious,
+            nextEnabled = state.canNavigateNext,
+            nextAndPlayEnabled = state.canPlayNext,
             onPreviousAndPlayClick = {
                 onAction(PracticeAction.PreviousSentenceAndPlay)
             },
@@ -475,8 +477,10 @@ private const val PLAYBACK_CURSOR_MARKER_ID = "playback_cursor"
 private fun PlaybackControls(
     isPlaying: Boolean,
     enabled: Boolean,
+    previousAndPlayEnabled: Boolean,
     previousEnabled: Boolean,
     nextEnabled: Boolean,
+    nextAndPlayEnabled: Boolean,
     onPreviousAndPlayClick: () -> Unit,
     onPlayPause: () -> Unit,
     onPreviousClick: () -> Unit,
@@ -491,7 +495,7 @@ private fun PlaybackControls(
     ) {
         IconButton(
             onClick = onPreviousAndPlayClick,
-            enabled = previousEnabled,
+            enabled = previousAndPlayEnabled,
             modifier = Modifier.size(52.dp)
         ) {
             Icon(
@@ -539,7 +543,7 @@ private fun PlaybackControls(
         }
         IconButton(
             onClick = onNextAndPlayClick,
-            enabled = nextEnabled,
+            enabled = nextAndPlayEnabled,
             modifier = Modifier.size(52.dp)
         ) {
             Icon(

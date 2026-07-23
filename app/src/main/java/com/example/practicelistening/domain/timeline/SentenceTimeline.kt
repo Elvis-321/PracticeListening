@@ -24,15 +24,34 @@ object SentenceTimeline {
         }
     }
 
-    fun previousTargetIndex(
+    fun previousPlaybackTargetIndex(
         pivotIndex: Int,
         currentSentence: Sentence,
         effectivePositionMs: Long,
-        anchoredAtStart: Boolean
+        restartThresholdMs: Long
     ): Int {
-        val isAtCurrentStart = anchoredAtStart ||
-            effectivePositionMs <= currentSentence.startTimeMs
-        return if (isAtCurrentStart) pivotIndex - 1 else pivotIndex
+        val elapsedMs = (effectivePositionMs - currentSentence.startTimeMs)
+            .coerceAtLeast(0L)
+        return if (elapsedMs < restartThresholdMs) pivotIndex - 1 else pivotIndex
+    }
+
+    fun previousBoundaryTime(
+        sentences: List<Sentence>,
+        positionMs: Long
+    ): Long? = boundaryTimes(sentences).lastOrNull { it < positionMs }
+
+    fun nextBoundaryTime(
+        sentences: List<Sentence>,
+        positionMs: Long
+    ): Long? = boundaryTimes(sentences).firstOrNull { it > positionMs }
+
+    private fun boundaryTimes(sentences: List<Sentence>): List<Long> {
+        return sentences
+            .flatMap { sentence ->
+                listOf(sentence.startTimeMs, sentence.endTimeMs)
+            }
+            .distinct()
+            .sorted()
     }
 
     fun boundaryBounds(
