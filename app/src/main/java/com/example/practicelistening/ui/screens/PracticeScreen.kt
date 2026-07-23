@@ -2,6 +2,7 @@ package com.example.practicelistening.ui.screens
 
 import android.widget.Toast
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,7 +25,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RemoveRedEye
@@ -38,6 +38,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +51,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +67,7 @@ import com.example.waveform.WaveformMarkerType
 import com.example.waveform.WaveformRegion
 import com.example.waveform.WaveformRegionType
 import com.example.practicelistening.ui.practice.PracticeAction
+import com.example.practicelistening.ui.practice.PracticeMode
 import com.example.practicelistening.ui.practice.PracticeUiState
 import com.example.practicelistening.ui.practice.SentenceFilter
 import com.example.practicelistening.ui.practice.WaveformMarkerSelection
@@ -231,88 +236,110 @@ fun PracticeScreen(
     ) {
         PracticeHeader(
             title = state.content?.title ?: "Selecciona una práctica",
+            mode = state.practiceMode,
             menuExpanded = menuExpanded,
             onBack = onBack,
             onOpenMenu = { menuExpanded = true },
             onDismissMenu = { menuExpanded = false },
+            onModeSelected = { mode ->
+                onAction(PracticeAction.ChangePracticeMode(mode))
+                menuExpanded = false
+            },
             modifier = Modifier.padding(horizontal = AppSpacing.surfaceEdge)
         )
-        BoxWithConstraints(
+        Column(
             modifier = Modifier.padding(
                 horizontal = AppSpacing.surfaceEdge,
                 vertical = AppSpacing.itemGap
             )
         ) {
-            InteractiveWaveform(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primary,
-                amplitudes = visibleWaveform,
-                cursorProgress = cursorProgress.takeIf { shouldShowPlaybackCursor },
-                windowStartMs = windowStartMs,
-                windowDurationMs = state.waveformWindowMs,
-                intervalMarkers = intervalMarkers,
-                intervalColor = MaterialTheme.colorScheme.tertiary,
-                regions = sentenceRegions,
-                primaryRegionColor = MaterialTheme.colorScheme.primary.copy(
-                    alpha = 0.18f
-                ),
-                highlightedRegionColor = AppSemanticColors.HighlightRegion,
-                interactiveMarkers = interactiveMarkers,
-                onZoomChange = {
-                    boundaryContextMenu = null
-                    onAction(PracticeAction.ChangeWaveformZoom(it))
-                },
-                onMarkerSelected = { markerId ->
-                    boundaryContextMenu = null
-                    markerSelections[markerId]?.let { marker ->
-                        onAction(PracticeAction.SelectWaveformMarker(marker))
+                horizontalArrangement = Arrangement.End
+            ) {
+                IconButton(
+                    onClick = {
+                        onAction(PracticeAction.SplitCurrentSentence)
                     }
-                },
-                onMarkerLongPressed = { markerId ->
-                    boundaryContextMenu = markerSelections[markerId] as?
-                        WaveformMarkerSelection.SentenceBoundary
-                },
-                onMarkerDragged = { _, pointerFraction ->
-                    boundaryContextMenu = null
-                    onAction(PracticeAction.DragWaveformMarker(pointerFraction))
-                },
-                onMarkerDragFinished = {
-                    onAction(PracticeAction.CommitWaveformMarkerDrag)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Añadir oración"
+                    )
                 }
-            )
-
-            boundaryContextMenu?.let { boundary ->
-                val boundaryTimeMs = state.sentences
-                    .firstOrNull { it.id == boundary.leftSentenceId }
-                    ?.endTimeMs
-                    ?: return@let
-                val progress = WaveformCoordinates.progressForTime(
-                    timeMs = boundaryTimeMs,
+            }
+            BoxWithConstraints {
+                InteractiveWaveform(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.primary,
+                    amplitudes = visibleWaveform,
+                    cursorProgress = cursorProgress.takeIf { shouldShowPlaybackCursor },
                     windowStartMs = windowStartMs,
-                    windowDurationMs = visibleWindowDurationMs
+                    windowDurationMs = state.waveformWindowMs,
+                    intervalMarkers = intervalMarkers,
+                    intervalColor = MaterialTheme.colorScheme.tertiary,
+                    regions = sentenceRegions,
+                    primaryRegionColor = MaterialTheme.colorScheme.primary.copy(
+                        alpha = 0.18f
+                    ),
+                    highlightedRegionColor = AppSemanticColors.HighlightRegion,
+                    interactiveMarkers = interactiveMarkers,
+                    onZoomChange = {
+                        boundaryContextMenu = null
+                        onAction(PracticeAction.ChangeWaveformZoom(it))
+                    },
+                    onMarkerSelected = { markerId ->
+                        boundaryContextMenu = null
+                        markerSelections[markerId]?.let { marker ->
+                            onAction(PracticeAction.SelectWaveformMarker(marker))
+                        }
+                    },
+                    onMarkerLongPressed = { markerId ->
+                        boundaryContextMenu = markerSelections[markerId] as?
+                            WaveformMarkerSelection.SentenceBoundary
+                    },
+                    onMarkerDragged = { _, pointerFraction ->
+                        boundaryContextMenu = null
+                        onAction(PracticeAction.DragWaveformMarker(pointerFraction))
+                    },
+                    onMarkerDragFinished = {
+                        onAction(PracticeAction.CommitWaveformMarkerDrag)
+                    }
                 )
-                if (progress in 0f..1f) {
-                    val anchorSize = 48.dp
-                    val maximumOffset = (maxWidth - anchorSize).coerceAtLeast(0.dp)
-                    val anchorOffset = (
-                        maxWidth * progress - anchorSize / 2
-                    ).coerceIn(0.dp, maximumOffset)
-                    Box(
-                        modifier = Modifier
-                            .offset(x = anchorOffset, y = 20.dp)
-                            .size(anchorSize)
-                    ) {
-                        DropdownMenu(
-                            expanded = true,
-                            onDismissRequest = { boundaryContextMenu = null }
+
+                boundaryContextMenu?.let { boundary ->
+                    val boundaryTimeMs = state.sentences
+                        .firstOrNull { it.id == boundary.leftSentenceId }
+                        ?.endTimeMs
+                        ?: return@let
+                    val progress = WaveformCoordinates.progressForTime(
+                        timeMs = boundaryTimeMs,
+                        windowStartMs = windowStartMs,
+                        windowDurationMs = visibleWindowDurationMs
+                    )
+                    if (progress in 0f..1f) {
+                        val anchorSize = 48.dp
+                        val maximumOffset = (maxWidth - anchorSize).coerceAtLeast(0.dp)
+                        val anchorOffset = (
+                            maxWidth * progress - anchorSize / 2
+                        ).coerceIn(0.dp, maximumOffset)
+                        Box(
+                            modifier = Modifier
+                                .offset(x = anchorOffset, y = 20.dp)
+                                .size(anchorSize)
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("Eliminar") },
-                                onClick = {
-                                    boundaryPendingDeletion = boundary
-                                    boundaryContextMenu = null
-                                }
-                            )
+                            DropdownMenu(
+                                expanded = true,
+                                onDismissRequest = { boundaryContextMenu = null }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Eliminar") },
+                                    onClick = {
+                                        boundaryPendingDeletion = boundary
+                                        boundaryContextMenu = null
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -327,7 +354,6 @@ fun PracticeScreen(
             onChangeFilter = {
                 onAction(PracticeAction.ChangeSentenceFilter(it))
             },
-            onSplitSentence = { onAction(PracticeAction.SplitCurrentSentence) },
             modifier = Modifier.padding(horizontal = AppSpacing.screenContent)
         )
         LazyColumn(
@@ -458,10 +484,12 @@ fun PracticeScreen(
 @Composable
 private fun PracticeHeader(
     title: String,
+    mode: PracticeMode,
     menuExpanded: Boolean,
     onBack: () -> Unit,
     onOpenMenu: () -> Unit,
     onDismissMenu: () -> Unit,
+    onModeSelected: (PracticeMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -487,24 +515,69 @@ private fun PracticeHeader(
         )
         Box {
             IconButton(onClick = onOpenMenu) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Más opciones"
+                ModeBadge(
+                    mode = mode,
+                    contentDescription = "Modo ${mode.label}"
                 )
             }
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = onDismissMenu
             ) {
-                DropdownMenuItem(
-                    text = { Text("Editar") },
-                    onClick = onDismissMenu
-                )
-                DropdownMenuItem(
-                    text = { Text("Borrar") },
-                    onClick = onDismissMenu
-                )
+                PracticeMode.entries.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option.label) },
+                        leadingIcon = {
+                            ModeBadge(
+                                mode = option,
+                                size = 28.dp,
+                                contentDescription = null
+                            )
+                        },
+                        trailingIcon = {
+                            if (option == mode) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null
+                                )
+                            }
+                        },
+                        onClick = { onModeSelected(option) }
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun ModeBadge(
+    mode: PracticeMode,
+    size: androidx.compose.ui.unit.Dp = 32.dp,
+    contentDescription: String?
+) {
+    val accessibilityModifier = if (contentDescription != null) {
+        Modifier.semantics {
+            this.contentDescription = contentDescription
+        }
+    } else {
+        Modifier
+    }
+    Surface(
+        modifier = accessibilityModifier.size(size),
+        shape = CircleShape,
+        color = mode.color
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = mode.initial,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelLarge
+            )
         }
     }
 }
@@ -515,7 +588,6 @@ private fun SentenceToolbar(
     filter: SentenceFilter,
     onChangeDisplayMode: () -> Unit,
     onChangeFilter: (SentenceFilter) -> Unit,
-    onSplitSentence: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var filterMenuExpanded by remember { mutableStateOf(false) }
@@ -583,12 +655,6 @@ private fun SentenceToolbar(
                     }
                 }
             }
-            IconButton(onClick = onSplitSentence) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "Añadir oración"
-                )
-            }
         }
     }
 }
@@ -615,6 +681,27 @@ private val SentenceFilter.label: String
         SentenceFilter.All -> "Todas"
         SentenceFilter.Highlighted -> "Destacadas"
         SentenceFilter.NotHighlighted -> "No destacadas"
+    }
+
+private val PracticeMode.initial: String
+    get() = when (this) {
+        PracticeMode.Mixed -> "M"
+        PracticeMode.Edit -> "E"
+        PracticeMode.Practice -> "P"
+    }
+
+private val PracticeMode.label: String
+    get() = when (this) {
+        PracticeMode.Mixed -> "Modo mixto"
+        PracticeMode.Edit -> "Modo editar"
+        PracticeMode.Practice -> "Modo practicar"
+    }
+
+private val PracticeMode.color: Color
+    get() = when (this) {
+        PracticeMode.Mixed -> AppSemanticColors.MixedMode
+        PracticeMode.Edit -> AppSemanticColors.EditMode
+        PracticeMode.Practice -> AppSemanticColors.PracticeMode
     }
 
 private fun boundaryMarkerId(leftSentenceId: Long, rightSentenceId: Long): String {

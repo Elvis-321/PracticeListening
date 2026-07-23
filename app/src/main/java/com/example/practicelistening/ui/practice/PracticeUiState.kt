@@ -7,6 +7,7 @@ data class PracticeUiState(
     val content: ListeningContent? = null,
     val sentences: List<Sentence> = emptyList(),
     val sentenceFilter: SentenceFilter = SentenceFilter.All,
+    val practiceMode: PracticeMode = PracticeMode.Mixed,
     val currentPositionMs: Long = 0L,
     val waveformCursorPositionMs: Long = 0L,
     val durationMs: Long = 0L,
@@ -30,6 +31,12 @@ data class PracticeUiState(
 ) {
     val visibleSentences: List<Sentence>
         get() = sentenceFilter.apply(sentences)
+}
+
+enum class PracticeMode {
+    Mixed,
+    Edit,
+    Practice
 }
 
 enum class SentenceFilter {

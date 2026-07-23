@@ -19,6 +19,9 @@ sealed interface PracticeAction {
     data class ChangeSentenceFilter(
         val filter: SentenceFilter
     ) : PracticeAction
+    data class ChangePracticeMode(
+        val mode: PracticeMode
+    ) : PracticeAction
     data class SaveSentenceDetails(
         val sentenceId: Long,
         val originalText: String,

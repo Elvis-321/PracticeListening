@@ -101,6 +101,9 @@ class PracticeViewModel(
             is PracticeAction.ChangeSentenceFilter -> {
                 changeSentenceFilter(action.filter)
             }
+            is PracticeAction.ChangePracticeMode -> {
+                _uiState.update { it.copy(practiceMode = action.mode) }
+            }
             is PracticeAction.SaveSentenceDetails -> saveSentenceDetails(action)
             PracticeAction.SplitCurrentSentence -> splitCurrentSentence()
             is PracticeAction.ChangeWaveformZoom -> changeWaveformZoom(
