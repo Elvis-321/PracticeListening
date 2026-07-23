@@ -84,6 +84,15 @@ class PracticeViewModel(
                 sentenceId = action.sentenceId,
                 repeat = true
             )
+            is PracticeAction.TranscribeSentence -> {
+                requestSentenceTranscription(action.sentenceId)
+            }
+            is PracticeAction.TranslateSentence -> {
+                requestSentenceTranslation(action.sentenceId)
+            }
+            PracticeAction.ConsumeUserMessage -> {
+                _uiState.update { it.copy(userMessage = null) }
+            }
             is PracticeAction.SaveSentenceDetails -> saveSentenceDetails(action)
             PracticeAction.SplitCurrentSentence -> splitCurrentSentence()
             is PracticeAction.ChangeWaveformZoom -> changeWaveformZoom(
@@ -320,6 +329,24 @@ class PracticeViewModel(
                 originalText = action.originalText.trim(),
                 translatedText = action.translatedText.trim(),
                 isHighlighted = action.isHighlighted
+            )
+        }
+    }
+
+    private fun requestSentenceTranscription(sentenceId: Long) {
+        if (_uiState.value.sentences.none { it.id == sentenceId }) return
+        _uiState.update {
+            it.copy(
+                userMessage = "La transcripción automática aún no está disponible"
+            )
+        }
+    }
+
+    private fun requestSentenceTranslation(sentenceId: Long) {
+        if (_uiState.value.sentences.none { it.id == sentenceId }) return
+        _uiState.update {
+            it.copy(
+                userMessage = "La traducción automática aún no está disponible"
             )
         }
     }

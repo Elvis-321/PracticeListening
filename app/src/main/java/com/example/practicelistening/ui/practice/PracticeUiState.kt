@@ -22,7 +22,8 @@ data class PracticeUiState(
     val waveformWindowStartMs: Long = 0L,
     val selectedWaveformMarker: WaveformMarkerSelection? = null,
     val isDraggingWaveformMarker: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val userMessage: String? = null
 )
 
 sealed interface WaveformMarkerSelection {

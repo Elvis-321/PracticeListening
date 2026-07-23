@@ -1,5 +1,6 @@
 package com.example.practicelistening.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,10 +26,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RemoveRedEye
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -45,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,6 +69,7 @@ fun PracticeScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
     var sentenceDisplayMode by remember {
         mutableStateOf(SentenceDisplayMode.TimestampOnly)
@@ -84,6 +84,12 @@ fun PracticeScreen(
         if (activeSentenceIndex >= 0) {
             sentenceListState.animateScrollToItem(activeSentenceIndex)
         }
+    }
+
+    LaunchedEffect(state.userMessage) {
+        val message = state.userMessage ?: return@LaunchedEffect
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        onAction(PracticeAction.ConsumeUserMessage)
     }
 
     val maximumWindowStartMs = (
@@ -324,6 +330,12 @@ fun PracticeScreen(
                     }
                 )
             },
+            onTranscribe = {
+                onAction(PracticeAction.TranscribeSentence(sentence.id))
+            },
+            onTranslate = {
+                onAction(PracticeAction.TranslateSentence(sentence.id))
+            },
             onSave = { originalText, translatedText, isHighlighted ->
                 onAction(
                     PracticeAction.SaveSentenceDetails(
@@ -432,18 +444,6 @@ private fun SentenceToolbar(
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = "Añadir oración"
-                )
-            }
-            IconButton(onClick = {}) {
-                Icon(
-                    imageVector = Icons.Default.TextFields,
-                    contentDescription = "Transcribir audio"
-                )
-            }
-            IconButton(onClick = {}) {
-                Icon(
-                    imageVector = Icons.Default.Translate,
-                    contentDescription = "Traducir oraciones"
                 )
             }
         }
