@@ -27,6 +27,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.pow
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class WaveformMarker(
     val id: String,
@@ -67,6 +68,7 @@ fun InteractiveWaveform(
     highlightedRegionColor: Color = intervalColor.copy(alpha = 0.16f),
     interactiveMarkers: List<WaveformMarker> = emptyList(),
     onMarkerSelected: (String) -> Unit = {},
+    onMarkerLongPressed: (String) -> Unit = {},
     onMarkerDragged: (String, Float) -> Unit = { _, _ -> },
     onMarkerDragFinished: (String) -> Unit = {}
 ) {
@@ -76,6 +78,7 @@ fun InteractiveWaveform(
     val currentOnZoomChange = rememberUpdatedState(onZoomChange)
     val currentMarkers = rememberUpdatedState(interactiveMarkers)
     val currentOnMarkerSelected = rememberUpdatedState(onMarkerSelected)
+    val currentOnMarkerLongPressed = rememberUpdatedState(onMarkerLongPressed)
     val currentOnMarkerDragged = rememberUpdatedState(onMarkerDragged)
     val currentOnMarkerDragFinished = rememberUpdatedState(onMarkerDragFinished)
 
@@ -147,8 +150,47 @@ fun InteractiveWaveform(
                             currentOnMarkerSelected.value(marker.id)
                         }
 
+                        var pendingEvent: androidx.compose.ui.input.pointer.PointerEvent? = null
+                        val longPressMarker = draggedMarker?.takeIf { marker ->
+                            marker.type == WaveformMarkerType.Boundary
+                        }
+                        if (longPressMarker != null) {
+                            val interruption = withTimeoutOrNull(
+                                viewConfiguration.longPressTimeoutMillis
+                            ) {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pressedPointers = event.changes.filter { it.pressed }
+                                    if (pressedPointers.isEmpty()) {
+                                        return@withTimeoutOrNull LongPressInterruption.Released
+                                    }
+                                    val primaryPointer = pressedPointers.first()
+                                    val movedBeyondTouchSlop = (
+                                        primaryPointer.position - down.position
+                                    ).getDistance() >= horizontalTouchSlop
+                                    if (pressedPointers.size >= 2 || movedBeyondTouchSlop) {
+                                        pendingEvent = event
+                                        return@withTimeoutOrNull LongPressInterruption.GestureChanged
+                                    }
+                                }
+                            }
+                            if (interruption == null) {
+                                currentOnMarkerLongPressed.value(longPressMarker.id)
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    event.changes.forEach { it.consume() }
+                                    if (event.changes.none { it.pressed }) break
+                                }
+                                return@awaitEachGesture
+                            }
+                            if (interruption == LongPressInterruption.Released) {
+                                return@awaitEachGesture
+                            }
+                        }
+
                         while (true) {
-                            val event = awaitPointerEvent()
+                            val event = pendingEvent ?: awaitPointerEvent()
+                            pendingEvent = null
                             val pressedPointers = event.changes.filter { it.pressed }
                             if (pressedPointers.isEmpty()) {
                                 draggedMarker?.takeIf { markerWasDragged }?.let { marker ->
@@ -417,10 +459,15 @@ private const val MIN_WINDOW_MS = 500L
 private const val MAX_WINDOW_MS = 600_000L
 private const val AMPLITUDE_VISUAL_GAIN = 2.2f
 private const val ZOOM_SENSITIVITY = 4.5
-private const val MARKER_HIT_RADIUS_DP = 22
-private const val TRIANGLE_TOUCH_WIDTH_DP = 44
-private const val TRIANGLE_TOUCH_HEIGHT_DP = 40
-private const val INTERVAL_SELECTION_HEIGHT_DP = 40
+private const val MARKER_HIT_RADIUS_DP = 16.5f
+private const val TRIANGLE_TOUCH_WIDTH_DP = 33
+private const val TRIANGLE_TOUCH_HEIGHT_DP = 30
+private const val INTERVAL_SELECTION_HEIGHT_DP = 30
 private const val DRAG_DEAD_ZONE_DP = 1.5f
 private const val RULER_MINOR_DIVISIONS = 5L
 private const val MAX_RULER_TICKS = 200
+
+private enum class LongPressInterruption {
+    Released,
+    GestureChanged
+}

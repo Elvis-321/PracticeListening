@@ -42,6 +42,16 @@ class PracticeRepository(
         )
     }
 
+    suspend fun mergeSentenceBoundary(
+        leftSentenceId: Long,
+        rightSentenceId: Long
+    ): Boolean {
+        return dao.mergeSentenceBoundary(
+            leftSentenceId = leftSentenceId,
+            rightSentenceId = rightSentenceId
+        )
+    }
+
     suspend fun updateSentenceDetails(
         sentenceId: Long,
         originalText: String,

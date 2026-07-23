@@ -56,8 +56,14 @@ interface ListeningContentDao {
     @Update
     suspend fun updateContent(content: ListeningContentEntity)
 
+    @Update
+    suspend fun updateSentence(sentence: SentenceEntity)
+
     @Delete
     suspend fun deleteContent(content: ListeningContentEntity)
+
+    @Delete
+    suspend fun deleteSentence(sentence: SentenceEntity)
 
     @Query("UPDATE sentences SET endTimeMs = :endTimeMs WHERE id = :sentenceId")
     suspend fun updateSentenceEnd(sentenceId: Long, endTimeMs: Long)
@@ -105,6 +111,47 @@ interface ListeningContentDao {
     }
 
     @Query(
+        "UPDATE sentences SET position = position - 1 " +
+            "WHERE contentId = :contentId AND position > :removedPosition"
+    )
+    suspend fun compactSentencePositions(contentId: Long, removedPosition: Int)
+
+    @Transaction
+    suspend fun mergeSentenceBoundary(
+        leftSentenceId: Long,
+        rightSentenceId: Long
+    ): Boolean {
+        val leftSentence = getSentence(leftSentenceId) ?: return false
+        val rightSentence = getSentence(rightSentenceId) ?: return false
+        val areAdjacent = leftSentence.contentId == rightSentence.contentId &&
+            rightSentence.position == leftSentence.position + 1 &&
+            leftSentence.endTimeMs == rightSentence.startTimeMs
+        if (!areAdjacent) return false
+
+        updateSentence(
+            leftSentence.copy(
+                endTimeMs = rightSentence.endTimeMs,
+                originalText = mergeSentenceText(
+                    leftSentence.originalText,
+                    rightSentence.originalText
+                ),
+                translatedText = mergeSentenceText(
+                    leftSentence.translatedText,
+                    rightSentence.translatedText
+                ),
+                isHighlighted = leftSentence.isHighlighted ||
+                    rightSentence.isHighlighted
+            )
+        )
+        deleteSentence(rightSentence)
+        compactSentencePositions(
+            contentId = leftSentence.contentId,
+            removedPosition = rightSentence.position
+        )
+        return true
+    }
+
+    @Query(
         "UPDATE sentences SET position = position + 1 " +
             "WHERE contentId = :contentId AND position > :position"
     )
@@ -130,5 +177,11 @@ interface ListeningContentDao {
             )
         )
         return true
+    }
+
+    private fun mergeSentenceText(leftText: String, rightText: String): String {
+        return listOf(leftText.trim(), rightText.trim())
+            .filter { it.isNotEmpty() }
+            .joinToString(separator = "\n")
     }
 }

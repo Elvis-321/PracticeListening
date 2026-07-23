@@ -90,6 +90,9 @@ class PracticeViewModel(
             is PracticeAction.TranslateSentence -> {
                 requestSentenceTranslation(action.sentenceId)
             }
+            is PracticeAction.DeleteSentenceBoundary -> {
+                deleteSentenceBoundary(action)
+            }
             PracticeAction.ConsumeUserMessage -> {
                 _uiState.update { it.copy(userMessage = null) }
             }
@@ -348,6 +351,30 @@ class PracticeViewModel(
             it.copy(
                 userMessage = "La traducción automática aún no está disponible"
             )
+        }
+    }
+
+    private fun deleteSentenceBoundary(
+        action: PracticeAction.DeleteSentenceBoundary
+    ) {
+        stopMarkerAutoScroll()
+        pausePlayback()
+        _uiState.update {
+            it.copy(
+                selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
+                isDraggingWaveformMarker = false
+            )
+        }
+        viewModelScope.launch {
+            val merged = repository.mergeSentenceBoundary(
+                leftSentenceId = action.leftSentenceId,
+                rightSentenceId = action.rightSentenceId
+            )
+            if (!merged) {
+                _uiState.update {
+                    it.copy(userMessage = "No se pudo eliminar el intervalo")
+                }
+            }
         }
     }
 

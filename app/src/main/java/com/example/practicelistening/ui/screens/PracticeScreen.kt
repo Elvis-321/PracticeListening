@@ -4,11 +4,13 @@ import android.widget.Toast
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -28,12 +30,14 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,6 +79,12 @@ fun PracticeScreen(
         mutableStateOf(SentenceDisplayMode.TimestampOnly)
     }
     var sentenceEditorId by remember { mutableStateOf<Long?>(null) }
+    var boundaryContextMenu by remember {
+        mutableStateOf<WaveformMarkerSelection.SentenceBoundary?>(null)
+    }
+    var boundaryPendingDeletion by remember {
+        mutableStateOf<WaveformMarkerSelection.SentenceBoundary?>(null)
+    }
     val sentenceListState = rememberLazyListState()
     val activeSentenceIndex = state.sentences.indexOfFirst {
         it.id == state.activeSentenceId
@@ -223,39 +233,87 @@ fun PracticeScreen(
             onDismissMenu = { menuExpanded = false },
             modifier = Modifier.padding(horizontal = AppSpacing.surfaceEdge)
         )
-        InteractiveWaveform(
+        BoxWithConstraints(
             modifier = Modifier.padding(
                 horizontal = AppSpacing.surfaceEdge,
                 vertical = AppSpacing.itemGap
-            ),
-            color = MaterialTheme.colorScheme.primary,
-            amplitudes = visibleWaveform,
-            cursorProgress = cursorProgress.takeIf { shouldShowPlaybackCursor },
-            windowStartMs = windowStartMs,
-            windowDurationMs = state.waveformWindowMs,
-            intervalMarkers = intervalMarkers,
-            intervalColor = MaterialTheme.colorScheme.tertiary,
-            regions = sentenceRegions,
-            primaryRegionColor = MaterialTheme.colorScheme.primary.copy(
-                alpha = 0.18f
-            ),
-            highlightedRegionColor = AppSemanticColors.HighlightRegion,
-            interactiveMarkers = interactiveMarkers,
-            onZoomChange = {
-                onAction(PracticeAction.ChangeWaveformZoom(it))
-            },
-            onMarkerSelected = { markerId ->
-                markerSelections[markerId]?.let { marker ->
-                    onAction(PracticeAction.SelectWaveformMarker(marker))
+            )
+        ) {
+            InteractiveWaveform(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.primary,
+                amplitudes = visibleWaveform,
+                cursorProgress = cursorProgress.takeIf { shouldShowPlaybackCursor },
+                windowStartMs = windowStartMs,
+                windowDurationMs = state.waveformWindowMs,
+                intervalMarkers = intervalMarkers,
+                intervalColor = MaterialTheme.colorScheme.tertiary,
+                regions = sentenceRegions,
+                primaryRegionColor = MaterialTheme.colorScheme.primary.copy(
+                    alpha = 0.18f
+                ),
+                highlightedRegionColor = AppSemanticColors.HighlightRegion,
+                interactiveMarkers = interactiveMarkers,
+                onZoomChange = {
+                    boundaryContextMenu = null
+                    onAction(PracticeAction.ChangeWaveformZoom(it))
+                },
+                onMarkerSelected = { markerId ->
+                    boundaryContextMenu = null
+                    markerSelections[markerId]?.let { marker ->
+                        onAction(PracticeAction.SelectWaveformMarker(marker))
+                    }
+                },
+                onMarkerLongPressed = { markerId ->
+                    boundaryContextMenu = markerSelections[markerId] as?
+                        WaveformMarkerSelection.SentenceBoundary
+                },
+                onMarkerDragged = { _, pointerFraction ->
+                    boundaryContextMenu = null
+                    onAction(PracticeAction.DragWaveformMarker(pointerFraction))
+                },
+                onMarkerDragFinished = {
+                    onAction(PracticeAction.CommitWaveformMarkerDrag)
                 }
-            },
-            onMarkerDragged = { _, pointerFraction ->
-                onAction(PracticeAction.DragWaveformMarker(pointerFraction))
-            },
-            onMarkerDragFinished = {
-                onAction(PracticeAction.CommitWaveformMarkerDrag)
+            )
+
+            boundaryContextMenu?.let { boundary ->
+                val boundaryTimeMs = state.sentences
+                    .firstOrNull { it.id == boundary.leftSentenceId }
+                    ?.endTimeMs
+                    ?: return@let
+                val progress = WaveformCoordinates.progressForTime(
+                    timeMs = boundaryTimeMs,
+                    windowStartMs = windowStartMs,
+                    windowDurationMs = visibleWindowDurationMs
+                )
+                if (progress in 0f..1f) {
+                    val anchorSize = 48.dp
+                    val maximumOffset = (maxWidth - anchorSize).coerceAtLeast(0.dp)
+                    val anchorOffset = (
+                        maxWidth * progress - anchorSize / 2
+                    ).coerceIn(0.dp, maximumOffset)
+                    Box(
+                        modifier = Modifier
+                            .offset(x = anchorOffset, y = 20.dp)
+                            .size(anchorSize)
+                    ) {
+                        DropdownMenu(
+                            expanded = true,
+                            onDismissRequest = { boundaryContextMenu = null }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Eliminar") },
+                                onClick = {
+                                    boundaryPendingDeletion = boundary
+                                    boundaryContextMenu = null
+                                }
+                            )
+                        }
+                    }
+                }
             }
-        )
+        }
         SentenceToolbar(
             displayMode = sentenceDisplayMode,
             onChangeDisplayMode = {
@@ -347,6 +405,44 @@ fun PracticeScreen(
                 )
             },
             onDismiss = { sentenceEditorId = null }
+        )
+    }
+
+    boundaryPendingDeletion?.let { boundary ->
+        AlertDialog(
+            onDismissRequest = { boundaryPendingDeletion = null },
+            title = { Text("Eliminar intervalo") },
+            text = {
+                Text(
+                    "Las dos oraciones separadas por este intervalo se unirán. " +
+                        "¿Deseas continuar?"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onAction(
+                            PracticeAction.DeleteSentenceBoundary(
+                                leftSentenceId = boundary.leftSentenceId,
+                                rightSentenceId = boundary.rightSentenceId
+                            )
+                        )
+                        boundaryPendingDeletion = null
+                    }
+                ) {
+                    Text(
+                        text = "Eliminar",
+                        color = AppSemanticColors.Destructive
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { boundaryPendingDeletion = null }
+                ) {
+                    Text("Cancelar")
+                }
+            }
         )
     }
 }
