@@ -16,6 +16,9 @@ sealed interface PracticeAction {
         val rightSentenceId: Long
     ) : PracticeAction
     data object ConsumeUserMessage : PracticeAction
+    data class ChangeSentenceFilter(
+        val filter: SentenceFilter
+    ) : PracticeAction
     data class SaveSentenceDetails(
         val sentenceId: Long,
         val originalText: String,

@@ -64,6 +64,7 @@ import com.example.waveform.WaveformRegion
 import com.example.waveform.WaveformRegionType
 import com.example.practicelistening.ui.practice.PracticeAction
 import com.example.practicelistening.ui.practice.PracticeUiState
+import com.example.practicelistening.ui.practice.SentenceFilter
 import com.example.practicelistening.ui.practice.WaveformMarkerSelection
 import com.example.practicelistening.ui.theme.AppSpacing
 import com.example.practicelistening.ui.theme.AppSemanticColors
@@ -80,7 +81,6 @@ fun PracticeScreen(
     var sentenceDisplayMode by remember {
         mutableStateOf(SentenceDisplayMode.TimestampOnly)
     }
-    var sentenceFilter by remember { mutableStateOf(SentenceFilter.All) }
     var sentenceEditorId by remember { mutableStateOf<Long?>(null) }
     var boundaryContextMenu by remember {
         mutableStateOf<WaveformMarkerSelection.SentenceBoundary?>(null)
@@ -89,16 +89,12 @@ fun PracticeScreen(
         mutableStateOf<WaveformMarkerSelection.SentenceBoundary?>(null)
     }
     val sentenceListState = rememberLazyListState()
-    val filteredSentences = when (sentenceFilter) {
-        SentenceFilter.All -> state.sentences
-        SentenceFilter.Highlighted -> state.sentences.filter { it.isHighlighted }
-        SentenceFilter.NotHighlighted -> state.sentences.filterNot { it.isHighlighted }
-    }
+    val filteredSentences = state.visibleSentences
     val activeSentenceIndex = filteredSentences.indexOfFirst {
         it.id == state.activeSentenceId
     }
 
-    LaunchedEffect(activeSentenceIndex, sentenceFilter) {
+    LaunchedEffect(activeSentenceIndex, state.sentenceFilter) {
         if (activeSentenceIndex >= 0) {
             sentenceListState.animateScrollToItem(activeSentenceIndex)
         }
@@ -324,11 +320,13 @@ fun PracticeScreen(
         }
         SentenceToolbar(
             displayMode = sentenceDisplayMode,
-            filter = sentenceFilter,
+            filter = state.sentenceFilter,
             onChangeDisplayMode = {
                 sentenceDisplayMode = sentenceDisplayMode.next()
             },
-            onChangeFilter = { sentenceFilter = it },
+            onChangeFilter = {
+                onAction(PracticeAction.ChangeSentenceFilter(it))
+            },
             onSplitSentence = { onAction(PracticeAction.SplitCurrentSentence) },
             modifier = Modifier.padding(horizontal = AppSpacing.screenContent)
         )
@@ -612,11 +610,12 @@ private enum class SentenceDisplayMode {
     }
 }
 
-private enum class SentenceFilter(val label: String) {
-    All("Todas"),
-    Highlighted("Destacadas"),
-    NotHighlighted("No destacadas")
-}
+private val SentenceFilter.label: String
+    get() = when (this) {
+        SentenceFilter.All -> "Todas"
+        SentenceFilter.Highlighted -> "Destacadas"
+        SentenceFilter.NotHighlighted -> "No destacadas"
+    }
 
 private fun boundaryMarkerId(leftSentenceId: Long, rightSentenceId: Long): String {
     return "boundary:$leftSentenceId:$rightSentenceId"

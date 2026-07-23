@@ -59,6 +59,72 @@ class SentenceTimelineTest {
     }
 
     @Test
+    fun filteredPlayback_skipsHiddenActiveSentence() {
+        val visibleSentences = listOf(sentences[0], sentences[2])
+
+        assertEquals(
+            1L,
+            SentenceTimeline.previousPlaybackTarget(
+                visibleSentences = visibleSentences,
+                activeSentenceId = 2L,
+                effectivePositionMs = 1_500L,
+                restartThresholdMs = 300L
+            )?.id
+        )
+        assertEquals(
+            3L,
+            SentenceTimeline.nextPlaybackTarget(
+                visibleSentences = visibleSentences,
+                activeSentenceId = 2L,
+                effectivePositionMs = 1_500L
+            )?.id
+        )
+    }
+
+    @Test
+    fun filteredPreviousPlayback_preservesRestartThreshold() {
+        val visibleSentences = listOf(sentences[0], sentences[2])
+
+        assertEquals(
+            3L,
+            SentenceTimeline.previousPlaybackTarget(
+                visibleSentences = visibleSentences,
+                activeSentenceId = 3L,
+                effectivePositionMs = 2_801L,
+                restartThresholdMs = 300L
+            )?.id
+        )
+        assertEquals(
+            1L,
+            SentenceTimeline.previousPlaybackTarget(
+                visibleSentences = visibleSentences,
+                activeSentenceId = 3L,
+                effectivePositionMs = 2_799L,
+                restartThresholdMs = 300L
+            )?.id
+        )
+    }
+
+    @Test
+    fun filteredPlayback_hasNoTargetsWhenNothingIsVisible() {
+        assertNull(
+            SentenceTimeline.previousPlaybackTarget(
+                visibleSentences = emptyList(),
+                activeSentenceId = 2L,
+                effectivePositionMs = 1_500L,
+                restartThresholdMs = 300L
+            )
+        )
+        assertNull(
+            SentenceTimeline.nextPlaybackTarget(
+                visibleSentences = emptyList(),
+                activeSentenceId = 2L,
+                effectivePositionMs = 1_500L
+            )
+        )
+    }
+
+    @Test
     fun previousBoundary_movesToCurrentStartWhenCursorIsInsideSentence() {
         assertEquals(
             1_000L,

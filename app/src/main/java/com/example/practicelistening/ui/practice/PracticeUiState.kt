@@ -6,6 +6,7 @@ import com.example.practicelistening.domain.model.Sentence
 data class PracticeUiState(
     val content: ListeningContent? = null,
     val sentences: List<Sentence> = emptyList(),
+    val sentenceFilter: SentenceFilter = SentenceFilter.All,
     val currentPositionMs: Long = 0L,
     val waveformCursorPositionMs: Long = 0L,
     val durationMs: Long = 0L,
@@ -26,7 +27,41 @@ data class PracticeUiState(
     val isDraggingWaveformMarker: Boolean = false,
     val errorMessage: String? = null,
     val userMessage: String? = null
-)
+) {
+    val visibleSentences: List<Sentence>
+        get() = sentenceFilter.apply(sentences)
+}
+
+enum class SentenceFilter {
+    All,
+    Highlighted,
+    NotHighlighted;
+
+    fun apply(sentences: List<Sentence>): List<Sentence> = when (this) {
+        All -> sentences
+        Highlighted -> sentences.filter { it.isHighlighted }
+        NotHighlighted -> sentences.filterNot { it.isHighlighted }
+    }
+
+    fun includes(sentence: Sentence): Boolean = when (this) {
+        All -> true
+        Highlighted -> sentence.isHighlighted
+        NotHighlighted -> !sentence.isHighlighted
+    }
+
+    fun firstMatchAfter(
+        sentences: List<Sentence>,
+        currentSentence: Sentence
+    ): Sentence? {
+        val currentIndex = sentences.indexOfFirst {
+            it.id == currentSentence.id
+        }
+        if (currentIndex < 0) return null
+        return sentences
+            .subList(currentIndex + 1, sentences.size)
+            .firstOrNull { includes(it) }
+    }
+}
 
 sealed interface WaveformMarkerSelection {
     data object PlaybackCursor : WaveformMarkerSelection

@@ -35,6 +35,50 @@ object SentenceTimeline {
         return if (elapsedMs < restartThresholdMs) pivotIndex - 1 else pivotIndex
     }
 
+    fun previousPlaybackTarget(
+        visibleSentences: List<Sentence>,
+        activeSentenceId: Long?,
+        effectivePositionMs: Long,
+        restartThresholdMs: Long
+    ): Sentence? {
+        val pivotIndex = visiblePivotIndex(
+            visibleSentences = visibleSentences,
+            activeSentenceId = activeSentenceId,
+            positionMs = effectivePositionMs
+        )
+        if (pivotIndex >= 0) {
+            val currentSentence = visibleSentences[pivotIndex]
+            val targetIndex = previousPlaybackTargetIndex(
+                pivotIndex = pivotIndex,
+                currentSentence = currentSentence,
+                effectivePositionMs = effectivePositionMs,
+                restartThresholdMs = restartThresholdMs
+            )
+            return visibleSentences.getOrNull(targetIndex)
+        }
+        return visibleSentences.lastOrNull {
+            it.startTimeMs < effectivePositionMs
+        }
+    }
+
+    fun nextPlaybackTarget(
+        visibleSentences: List<Sentence>,
+        activeSentenceId: Long?,
+        effectivePositionMs: Long
+    ): Sentence? {
+        val pivotIndex = visiblePivotIndex(
+            visibleSentences = visibleSentences,
+            activeSentenceId = activeSentenceId,
+            positionMs = effectivePositionMs
+        )
+        if (pivotIndex >= 0) {
+            return visibleSentences.getOrNull(pivotIndex + 1)
+        }
+        return visibleSentences.firstOrNull {
+            it.startTimeMs > effectivePositionMs
+        }
+    }
+
     fun previousBoundaryTime(
         sentences: List<Sentence>,
         positionMs: Long
@@ -52,6 +96,21 @@ object SentenceTimeline {
             }
             .distinct()
             .sorted()
+    }
+
+    private fun visiblePivotIndex(
+        visibleSentences: List<Sentence>,
+        activeSentenceId: Long?,
+        positionMs: Long
+    ): Int {
+        val activeIndex = visibleSentences.indexOfFirst {
+            it.id == activeSentenceId
+        }
+        if (activeIndex >= 0) return activeIndex
+        val sentenceAtPosition = sentenceAt(visibleSentences, positionMs)
+        return visibleSentences.indexOfFirst {
+            it.id == sentenceAtPosition?.id
+        }
     }
 
     fun boundaryBounds(

@@ -98,6 +98,9 @@ class PracticeViewModel(
             PracticeAction.ConsumeUserMessage -> {
                 _uiState.update { it.copy(userMessage = null) }
             }
+            is PracticeAction.ChangeSentenceFilter -> {
+                changeSentenceFilter(action.filter)
+            }
             is PracticeAction.SaveSentenceDetails -> saveSentenceDetails(action)
             PracticeAction.SplitCurrentSentence -> splitCurrentSentence()
             is PracticeAction.ChangeWaveformZoom -> changeWaveformZoom(
@@ -277,24 +280,49 @@ class PracticeViewModel(
         }
     }
 
+    private fun changeSentenceFilter(filter: SentenceFilter) {
+        val state = _uiState.value
+        if (state.sentenceFilter == filter) return
+
+        val currentSentence = state.sentences.firstOrNull {
+            it.id == state.activeSentenceId
+        } ?: SentenceTimeline.sentenceAt(
+            state.sentences,
+            state.currentPositionMs
+        )
+        val nextVisibleSentence = currentSentence
+            ?.takeUnless(filter::includes)
+            ?.let { filter.firstMatchAfter(state.sentences, it) }
+
+        _uiState.update {
+            deriveState(it.copy(sentenceFilter = filter))
+        }
+        nextVisibleSentence?.let {
+            moveToSentenceById(it.id, shouldPlay = false)
+        }
+    }
+
     private fun playPreviousSentence() {
         val state = _uiState.value
         if (!state.isPrepared) return
-        val pivotIndex = sentencePivotIndex(state)
-        val currentSentence = state.sentences.getOrNull(pivotIndex) ?: return
-        val targetIndex = SentenceTimeline.previousPlaybackTargetIndex(
-            pivotIndex = pivotIndex,
-            currentSentence = currentSentence,
+        val target = SentenceTimeline.previousPlaybackTarget(
+            visibleSentences = state.visibleSentences,
+            activeSentenceId = state.activeSentenceId,
             effectivePositionMs = effectiveCursorPosition(state),
             restartThresholdMs = PREVIOUS_RESTART_THRESHOLD_MS
-        )
-        moveToSentence(targetIndex, shouldPlay = true)
+        ) ?: return
+        moveToSentenceById(target.id, shouldPlay = true)
     }
 
     private fun playNextSentence() {
         val state = _uiState.value
         if (!state.isPrepared) return
-        moveToSentence(sentencePivotIndex(state) + 1, shouldPlay = true)
+        val target = SentenceTimeline.nextPlaybackTarget(
+            visibleSentences = state.visibleSentences,
+            activeSentenceId = state.activeSentenceId,
+            effectivePositionMs = effectiveCursorPosition(state)
+        ) ?: return
+        moveToSentenceById(target.id, shouldPlay = true)
     }
 
     private fun navigateToPreviousBoundary() {
@@ -315,7 +343,7 @@ class PracticeViewModel(
         val state = _uiState.value
         if (!state.isPrepared) return
         val target = targetTime(
-            state.sentences,
+            state.visibleSentences,
             effectiveCursorPosition(state)
         ) ?: return
 
@@ -421,6 +449,14 @@ class PracticeViewModel(
 
     private fun playSentenceAt(index: Int) {
         moveToSentence(index, shouldPlay = true)
+    }
+
+    private fun moveToSentenceById(
+        sentenceId: Long,
+        shouldPlay: Boolean
+    ) {
+        val index = _uiState.value.sentences.indexOfFirst { it.id == sentenceId }
+        moveToSentence(index = index, shouldPlay = shouldPlay)
     }
 
     private fun moveToSentence(
@@ -834,35 +870,34 @@ class PracticeViewModel(
         val activeId = focusedSentenceId?.takeIf { focusedId ->
             state.sentences.any { it.id == focusedId }
         } ?: SentenceTimeline.sentenceAt(state.sentences, state.currentPositionMs)?.id
-        val pivotIndex = state.sentences.indexOfFirst { it.id == activeId }
-        val activeSentence = state.sentences.getOrNull(pivotIndex)
         val effectivePosition = effectiveCursorPosition(state)
-        val previousPlaybackTarget = activeSentence?.let {
-            SentenceTimeline.previousPlaybackTargetIndex(
-                pivotIndex = pivotIndex,
-                currentSentence = it,
-                effectivePositionMs = effectivePosition,
-                restartThresholdMs = PREVIOUS_RESTART_THRESHOLD_MS
-            )
-        }
+        val visibleSentences = state.visibleSentences
+        val previousPlaybackTarget = SentenceTimeline.previousPlaybackTarget(
+            visibleSentences = visibleSentences,
+            activeSentenceId = activeId,
+            effectivePositionMs = effectivePosition,
+            restartThresholdMs = PREVIOUS_RESTART_THRESHOLD_MS
+        )
+        val nextPlaybackTarget = SentenceTimeline.nextPlaybackTarget(
+            visibleSentences = visibleSentences,
+            activeSentenceId = activeId,
+            effectivePositionMs = effectivePosition
+        )
         return state.copy(
             activeSentenceId = activeId,
             canNavigatePrevious = state.isPrepared &&
                 SentenceTimeline.previousBoundaryTime(
-                    state.sentences,
+                    visibleSentences,
                     effectivePosition
                 ) != null,
             canNavigateNext = state.isPrepared &&
                 SentenceTimeline.nextBoundaryTime(
-                    state.sentences,
+                    visibleSentences,
                     effectivePosition
                 ) != null,
             canPlayPrevious = state.isPrepared &&
-                previousPlaybackTarget != null &&
-                previousPlaybackTarget in state.sentences.indices,
-            canPlayNext = state.isPrepared &&
-                pivotIndex >= 0 &&
-                pivotIndex < state.sentences.lastIndex
+                previousPlaybackTarget != null,
+            canPlayNext = state.isPrepared && nextPlaybackTarget != null
         )
     }
 
