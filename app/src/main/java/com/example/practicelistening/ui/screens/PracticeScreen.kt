@@ -22,6 +22,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -78,6 +80,7 @@ fun PracticeScreen(
     var sentenceDisplayMode by remember {
         mutableStateOf(SentenceDisplayMode.TimestampOnly)
     }
+    var sentenceFilter by remember { mutableStateOf(SentenceFilter.All) }
     var sentenceEditorId by remember { mutableStateOf<Long?>(null) }
     var boundaryContextMenu by remember {
         mutableStateOf<WaveformMarkerSelection.SentenceBoundary?>(null)
@@ -86,11 +89,16 @@ fun PracticeScreen(
         mutableStateOf<WaveformMarkerSelection.SentenceBoundary?>(null)
     }
     val sentenceListState = rememberLazyListState()
-    val activeSentenceIndex = state.sentences.indexOfFirst {
+    val filteredSentences = when (sentenceFilter) {
+        SentenceFilter.All -> state.sentences
+        SentenceFilter.Highlighted -> state.sentences.filter { it.isHighlighted }
+        SentenceFilter.NotHighlighted -> state.sentences.filterNot { it.isHighlighted }
+    }
+    val activeSentenceIndex = filteredSentences.indexOfFirst {
         it.id == state.activeSentenceId
     }
 
-    LaunchedEffect(activeSentenceIndex) {
+    LaunchedEffect(activeSentenceIndex, sentenceFilter) {
         if (activeSentenceIndex >= 0) {
             sentenceListState.animateScrollToItem(activeSentenceIndex)
         }
@@ -316,9 +324,11 @@ fun PracticeScreen(
         }
         SentenceToolbar(
             displayMode = sentenceDisplayMode,
+            filter = sentenceFilter,
             onChangeDisplayMode = {
                 sentenceDisplayMode = sentenceDisplayMode.next()
             },
+            onChangeFilter = { sentenceFilter = it },
             onSplitSentence = { onAction(PracticeAction.SplitCurrentSentence) },
             modifier = Modifier.padding(horizontal = AppSpacing.screenContent)
         )
@@ -329,7 +339,7 @@ fun PracticeScreen(
             verticalArrangement = Arrangement.spacedBy(AppSpacing.compact)
         ) {
             items(
-                items = state.sentences,
+                items = filteredSentences,
                 key = { it.id }
             ) { sentence ->
                 TimedSentenceItem(
@@ -504,10 +514,14 @@ private fun PracticeHeader(
 @Composable
 private fun SentenceToolbar(
     displayMode: SentenceDisplayMode,
+    filter: SentenceFilter,
     onChangeDisplayMode: () -> Unit,
+    onChangeFilter: (SentenceFilter) -> Unit,
     onSplitSentence: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var filterMenuExpanded by remember { mutableStateOf(false) }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -536,6 +550,41 @@ private fun SentenceToolbar(
                     }
                 )
             }
+            Box {
+                IconButton(onClick = { filterMenuExpanded = true }) {
+                    Icon(
+                        imageVector = Icons.Default.FilterList,
+                        contentDescription = "Filtrar oraciones: ${filter.label}",
+                        tint = if (filter == SentenceFilter.All) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        }
+                    )
+                }
+                DropdownMenu(
+                    expanded = filterMenuExpanded,
+                    onDismissRequest = { filterMenuExpanded = false }
+                ) {
+                    SentenceFilter.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            trailingIcon = {
+                                if (filter == option) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null
+                                    )
+                                }
+                            },
+                            onClick = {
+                                onChangeFilter(option)
+                                filterMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
             IconButton(onClick = onSplitSentence) {
                 Icon(
                     imageVector = Icons.Default.Add,
@@ -561,6 +610,12 @@ private enum class SentenceDisplayMode {
         Transcription -> TimestampOnly
         TimestampOnly -> All
     }
+}
+
+private enum class SentenceFilter(val label: String) {
+    All("Todas"),
+    Highlighted("Destacadas"),
+    NotHighlighted("No destacadas")
 }
 
 private fun boundaryMarkerId(leftSentenceId: Long, rightSentenceId: Long): String {
