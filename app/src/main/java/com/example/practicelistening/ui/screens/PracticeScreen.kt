@@ -324,6 +324,7 @@ fun PracticeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
+                IntervalTypeSelector()
                 IconButton(
                     onClick = {
                         onAction(PracticeAction.SplitCurrentSentence)
@@ -649,6 +650,52 @@ fun PracticeScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun IntervalTypeSelector(
+    modifier: Modifier = Modifier
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .combinedClickable(
+                    onClick = {},
+                    onLongClickLabel = "Mostrar tipos de intervalo",
+                    onLongClick = { menuExpanded = true }
+                )
+                .semantics {
+                    contentDescription = "Intervalo I uno"
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "I₁",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleLarge
+            )
+        }
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false }
+        ) {
+            listOf("I₂", "I₃", "I₄").forEach { intervalLabel ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = intervalLabel,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    },
+                    onClick = { menuExpanded = false }
+                )
+            }
+        }
     }
 }
 
