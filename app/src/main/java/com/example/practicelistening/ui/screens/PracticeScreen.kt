@@ -67,6 +67,7 @@ import com.example.waveform.WaveformCoordinates
 import com.example.waveform.WaveformMarkerType
 import com.example.waveform.WaveformRegion
 import com.example.waveform.WaveformRegionType
+import com.example.waveform.WaveformSelectionRegion
 import com.example.practicelistening.ui.practice.PracticeAction
 import com.example.practicelistening.ui.practice.PracticeMode
 import com.example.practicelistening.ui.practice.PracticeUiState
@@ -186,6 +187,31 @@ fun PracticeScreen(
             type = regionType
         )
     }
+    val selectableSentenceIds = state.visibleSentences.associateBy {
+        sentenceRegionId(it.id)
+    }
+    val selectableSentenceRegions = state.visibleSentences.mapNotNull { sentence ->
+        val visibleStartMs = maxOf(sentence.startTimeMs, windowStartMs)
+        val visibleEndMs = minOf(
+            sentence.endTimeMs,
+            windowStartMs + visibleWindowDurationMs
+        )
+        if (visibleEndMs <= visibleStartMs) return@mapNotNull null
+
+        WaveformSelectionRegion(
+            id = sentenceRegionId(sentence.id),
+            startProgress = WaveformCoordinates.progressForTime(
+                visibleStartMs,
+                windowStartMs,
+                visibleWindowDurationMs
+            ),
+            endProgress = WaveformCoordinates.progressForTime(
+                visibleEndMs,
+                windowStartMs,
+                visibleWindowDurationMs
+            )
+        )
+    }
     val markerSelections = buildMap<String, WaveformMarkerSelection> {
         state.sentences.zipWithNext().forEach { (leftSentence, rightSentence) ->
             val marker = WaveformMarkerSelection.SentenceBoundary(
@@ -279,6 +305,8 @@ fun PracticeScreen(
                     intervalMarkers = intervalMarkers,
                     intervalColor = MaterialTheme.colorScheme.tertiary,
                     regions = sentenceRegions,
+                    selectionRegions = selectableSentenceRegions,
+                    minimumSelectionWidth = MIN_SELECTABLE_SENTENCE_WIDTH,
                     primaryRegionColor = MaterialTheme.colorScheme.primary.copy(
                         alpha = 0.18f
                     ),
@@ -304,6 +332,13 @@ fun PracticeScreen(
                     },
                     onMarkerDragFinished = {
                         onAction(PracticeAction.CommitWaveformMarkerDrag)
+                    },
+                    onRegionSelected = { regionId ->
+                        selectableSentenceIds[regionId]?.let { sentence ->
+                            onAction(
+                                PracticeAction.SelectSentenceFromWaveform(sentence.id)
+                            )
+                        }
                     }
                 )
 
@@ -718,7 +753,10 @@ private fun boundaryMarkerId(leftSentenceId: Long, rightSentenceId: Long): Strin
     return "boundary:$leftSentenceId:$rightSentenceId"
 }
 
+private fun sentenceRegionId(sentenceId: Long): String = "sentence:$sentenceId"
+
 private const val PLAYBACK_CURSOR_MARKER_ID = "playback_cursor"
+private val MIN_SELECTABLE_SENTENCE_WIDTH = 56.dp
 
 @Composable
 private fun PlaybackControls(

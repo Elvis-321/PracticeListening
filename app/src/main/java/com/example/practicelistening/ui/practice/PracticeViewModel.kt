@@ -47,6 +47,7 @@ class PracticeViewModel(
     private var markerAutoScrollJob: Job? = null
     private var markerAutoScrollDirection = 0
     private var markerPointerFraction = 0f
+    private var waveformRegionSelectionId: Long? = null
 
     init {
         observePlayer()
@@ -59,6 +60,7 @@ class PracticeViewModel(
 
         if (contentChanged) {
             focusedSentenceId = null
+            waveformRegionSelectionId = null
             cursorBoundaryTimeMs = null
             pendingPlaybackReset = null
             isUserSeeking = false
@@ -93,6 +95,9 @@ class PracticeViewModel(
             }
             is PracticeAction.CloseSentenceEditor -> {
                 closeSentenceEditor(action.sentenceId)
+            }
+            is PracticeAction.SelectSentenceFromWaveform -> {
+                selectSentenceFromWaveform(action.sentenceId)
             }
             is PracticeAction.TranscribeSentence -> {
                 requestSentenceTranscription(action.sentenceId)
@@ -188,11 +193,17 @@ class PracticeViewModel(
     private fun observePlayer() {
         viewModelScope.launch {
             audioPlayer.state.collectLatest { playerState ->
-                if (playerState.isPlaying) cursorBoundaryTimeMs = null
+                if (playerState.isPlaying) {
+                    cursorBoundaryTimeMs = null
+                    waveformRegionSelectionId = null
+                }
                 if (
                     playerState.isPlaying ||
-                    _uiState.value.selectedWaveformMarker !is
-                    WaveformMarkerSelection.SentenceBoundary
+                    (
+                        waveformRegionSelectionId == null &&
+                            _uiState.value.selectedWaveformMarker !is
+                            WaveformMarkerSelection.SentenceBoundary
+                        )
                 ) {
                     playerState.activeSentenceId?.let { focusedSentenceId = it }
                 }
@@ -266,6 +277,7 @@ class PracticeViewModel(
             state.currentPositionMs >= sentence.startTimeMs &&
             state.currentPositionMs < sentence.endTimeMs
         if (canResume) {
+            waveformRegionSelectionId = null
             focusedSentenceId = sentence.id
             _uiState.update {
                 deriveState(
@@ -405,6 +417,29 @@ class PracticeViewModel(
         moveToSentence(index = index, shouldPlay = false)
     }
 
+    private fun selectSentenceFromWaveform(sentenceId: Long) {
+        val state = _uiState.value
+        val sentence = state.visibleSentences.firstOrNull {
+            it.id == sentenceId
+        } ?: return
+
+        stopMarkerAutoScroll()
+        pausePlayback()
+        isUserSeeking = false
+        resumeAfterUserSeek = false
+        waveformRegionSelectionId = sentence.id
+        focusedSentenceId = sentence.id
+        cursorBoundaryTimeMs = sentence.startTimeMs
+        _uiState.update {
+            deriveState(
+                it.copy(
+                    activeSentenceId = sentence.id,
+                    isDraggingWaveformMarker = false
+                )
+            )
+        }
+    }
+
     private fun saveSentenceDetails(action: PracticeAction.SaveSentenceDetails) {
         viewModelScope.launch {
             repository.updateSentenceDetails(
@@ -495,6 +530,7 @@ class PracticeViewModel(
         val state = _uiState.value
         val sentence = state.sentences.getOrNull(index) ?: return
         stopMarkerAutoScroll()
+        waveformRegionSelectionId = null
         focusedSentenceId = sentence.id
         cursorBoundaryTimeMs = sentence.startTimeMs.takeUnless { shouldPlay }
         isUserSeeking = false
@@ -601,6 +637,7 @@ class PracticeViewModel(
             splitTimeMs = splitTimeMs,
             originalEndTimeMs = sentence.endTimeMs
         )
+        waveformRegionSelectionId = null
         focusedSentenceId = sentence.id
         cursorBoundaryTimeMs = null
         _uiState.update {
@@ -645,6 +682,7 @@ class PracticeViewModel(
     private fun selectWaveformMarker(marker: WaveformMarkerSelection) {
         val validMarker = validateMarkerSelection(marker, _uiState.value.sentences) ?: return
         stopMarkerAutoScroll()
+        waveformRegionSelectionId = null
         if (validMarker is WaveformMarkerSelection.SentenceBoundary) {
             isUserSeeking = false
             resumeAfterUserSeek = false
@@ -957,6 +995,7 @@ class PracticeViewModel(
         waveformJob = null
         selectedContentId = null
         focusedSentenceId = null
+        waveformRegionSelectionId = null
         cursorBoundaryTimeMs = null
         pendingPlaybackReset = null
         persistedSentences = emptyList()

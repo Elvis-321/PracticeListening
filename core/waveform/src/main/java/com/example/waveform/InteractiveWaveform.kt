@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.AnnotatedString
@@ -47,6 +48,12 @@ data class WaveformRegion(
     val type: WaveformRegionType
 )
 
+data class WaveformSelectionRegion(
+    val id: String,
+    val startProgress: Float,
+    val endProgress: Float
+)
+
 enum class WaveformRegionType {
     Primary,
     Highlighted
@@ -64,23 +71,29 @@ fun InteractiveWaveform(
     intervalMarkers: List<Float> = emptyList(),
     intervalColor: Color = color,
     regions: List<WaveformRegion> = emptyList(),
+    selectionRegions: List<WaveformSelectionRegion> = emptyList(),
+    minimumSelectionWidth: Dp = 56.dp,
     primaryRegionColor: Color = color.copy(alpha = 0.16f),
     highlightedRegionColor: Color = intervalColor.copy(alpha = 0.16f),
     interactiveMarkers: List<WaveformMarker> = emptyList(),
     onMarkerSelected: (String) -> Unit = {},
     onMarkerLongPressed: (String) -> Unit = {},
     onMarkerDragged: (String, Float) -> Unit = { _, _ -> },
-    onMarkerDragFinished: (String) -> Unit = {}
+    onMarkerDragFinished: (String) -> Unit = {},
+    onRegionSelected: (String) -> Unit = {}
 ) {
     val visibleAmplitudes = amplitudes.ifEmpty { listOf(0.08f) }
     val textMeasurer = rememberTextMeasurer()
     val currentWindowDuration = rememberUpdatedState(windowDurationMs)
     val currentOnZoomChange = rememberUpdatedState(onZoomChange)
     val currentMarkers = rememberUpdatedState(interactiveMarkers)
+    val currentSelectionRegions = rememberUpdatedState(selectionRegions)
+    val currentMinimumSelectionWidth = rememberUpdatedState(minimumSelectionWidth)
     val currentOnMarkerSelected = rememberUpdatedState(onMarkerSelected)
     val currentOnMarkerLongPressed = rememberUpdatedState(onMarkerLongPressed)
     val currentOnMarkerDragged = rememberUpdatedState(onMarkerDragged)
     val currentOnMarkerDragFinished = rememberUpdatedState(onMarkerDragFinished)
+    val currentOnRegionSelected = rememberUpdatedState(onRegionSelected)
 
     Column(
         modifier = modifier
@@ -138,6 +151,7 @@ fun InteractiveWaveform(
                             .takeIf { isInsideSelectedTriangleTouchArea }
                         var markerWasDragged = false
                         var dragStarted = false
+                        var regionTapCancelled = false
                         var lastDispatchedX = down.position.x
                         var latestPointerX = down.position.x
                         val horizontalTouchSlop = viewConfiguration.touchSlop
@@ -218,10 +232,25 @@ fun InteractiveWaveform(
                                     ]
                                     currentOnMarkerSelected.value(nextMarker.id)
                                 }
+                                if (
+                                    markerToSelect == null &&
+                                    !regionTapCancelled &&
+                                    !markerWasDragged
+                                ) {
+                                    WaveformRegionHitTest.regionAt(
+                                        regions = currentSelectionRegions.value,
+                                        pointerProgress = down.position.x / size.width,
+                                        canvasWidthPx = size.width.toFloat(),
+                                        minimumWidthPx = currentMinimumSelectionWidth.value.toPx()
+                                    )?.let { region ->
+                                        currentOnRegionSelected.value(region.id)
+                                    }
+                                }
                                 break
                             }
 
                             if (pressedPointers.size >= 2) {
+                                regionTapCancelled = true
                                 if (markerWasDragged) {
                                     draggedMarker?.let { marker ->
                                         currentOnMarkerDragFinished.value(marker.id)
@@ -243,6 +272,12 @@ fun InteractiveWaveform(
                                     if (change.positionChanged()) change.consume()
                                 }
                             } else {
+                                val pointerDistance = (
+                                    pressedPointers.first().position - down.position
+                                ).getDistance()
+                                if (pointerDistance >= horizontalTouchSlop) {
+                                    regionTapCancelled = true
+                                }
                                 draggedMarker?.let { marker ->
                                     val change = pressedPointers.first()
                                     latestPointerX = change.position.x

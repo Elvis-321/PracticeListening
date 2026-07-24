@@ -14,6 +14,7 @@ sealed interface PracticeAction {
     ) : PracticeAction
     data class UpdateSentenceRepeatDelay(val repeatDelayMs: Long) : PracticeAction
     data class CloseSentenceEditor(val sentenceId: Long) : PracticeAction
+    data class SelectSentenceFromWaveform(val sentenceId: Long) : PracticeAction
     data class TranscribeSentence(val sentenceId: Long) : PracticeAction
     data class TranslateSentence(val sentenceId: Long) : PracticeAction
     data class DeleteSentenceBoundary(
