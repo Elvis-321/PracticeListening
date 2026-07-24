@@ -37,7 +37,7 @@ class MediaControllerAudioController(
     private var controller: MediaController? = null
     private var practice: AudioPractice? = null
     private var appliedPractice: AudioPractice? = null
-    private var configuredRepeat: Boolean? = null
+    private var configuredRepeat: RepeatConfiguration? = null
     private var pendingPlaybackIntent: Boolean? = null
     private var playbackCommandVersion = 0L
     private val waveformPlaybackClock = WaveformPlaybackClock()
@@ -67,7 +67,10 @@ class MediaControllerAudioController(
         playbackCommandVersion += 1L
         pendingPlaybackIntent = false
         _state.update { it.copy(isPlaybackRequested = false) }
-        controller?.pause()
+        controller?.let { player ->
+            player.pause()
+            configureRepeat(repeat = false, onConfigured = {})
+        }
         publishState()
     }
 
@@ -75,7 +78,7 @@ class MediaControllerAudioController(
         val player = controller ?: return
         val currentPractice = practice ?: return
         val target = findSentenceAt(currentPractice, positionMs) ?: return
-        playbackCommandVersion += 1L
+        val commandVersion = ++playbackCommandVersion
         pendingPlaybackIntent = playWhenReady
         val index = currentPractice.sentences.indexOf(target)
         val relativePosition = (positionMs - target.startTimeMs)
@@ -87,9 +90,9 @@ class MediaControllerAudioController(
             sentenceEndMs = target.endTimeMs,
             holdUntilPlaying = playWhenReady
         )
-        player.seekTo(index, relativePosition)
-        prepareIfNeeded(player)
-        if (playWhenReady) player.play() else player.pause()
+        if (!playWhenReady) {
+            player.pause()
+        }
         _state.update {
             it.copy(
                 currentPositionMs = absolutePosition,
@@ -100,9 +103,26 @@ class MediaControllerAudioController(
                 playbackRange = null
             )
         }
+        configureRepeat(repeat = false) {
+            if (
+                controller !== player ||
+                practice != currentPractice ||
+                playbackCommandVersion != commandVersion
+            ) {
+                return@configureRepeat
+            }
+            player.seekTo(index, relativePosition)
+            prepareIfNeeded(player)
+            if (playWhenReady) player.play() else player.pause()
+        }
     }
 
-    override fun playRange(startMs: Long, endMs: Long, repeat: Boolean) {
+    override fun playRange(
+        startMs: Long,
+        endMs: Long,
+        repeat: Boolean,
+        repeatDelayMs: Long
+    ) {
         val player = controller ?: return
         val currentPractice = practice ?: return
         val sentenceIndex = currentPractice.sentences.indexOfFirst {
@@ -132,7 +152,10 @@ class MediaControllerAudioController(
                 playbackRange = sentence.startTimeMs..sentence.endTimeMs
             )
         }
-        configureRepeat(repeat) {
+        configureRepeat(
+            repeat = repeat,
+            repeatDelayMs = repeatDelayMs
+        ) {
             if (
                 controller !== player ||
                 practice != currentPractice ||
@@ -144,6 +167,14 @@ class MediaControllerAudioController(
             prepareIfNeeded(player)
             player.play()
         }
+    }
+
+    override fun updateRepeatDelay(repeatDelayMs: Long) {
+        configureRepeat(
+            repeat = true,
+            repeatDelayMs = repeatDelayMs,
+            onConfigured = {}
+        )
     }
 
     override fun release() {
@@ -306,10 +337,15 @@ class MediaControllerAudioController(
 
     private fun configureRepeat(
         repeat: Boolean,
+        repeatDelayMs: Long = SentenceRepeatPolicy.DEFAULT_REPLAY_DELAY_MS,
         onConfigured: () -> Unit
     ) {
         val player = controller ?: return
-        if (configuredRepeat == repeat) {
+        val configuration = RepeatConfiguration(
+            enabled = repeat,
+            delayMs = SentenceRepeatPolicy.normalizeDelay(repeatDelayMs)
+        )
+        if (configuredRepeat == configuration) {
             onConfigured()
             return
         }
@@ -320,13 +356,14 @@ class MediaControllerAudioController(
         )
         val arguments = Bundle().apply {
             putBoolean(PlaybackCommands.EXTRA_REPEAT_ENABLED, repeat)
+            putLong(PlaybackCommands.EXTRA_REPEAT_DELAY_MS, configuration.delayMs)
         }
         val resultFuture = player.sendCustomCommand(command, arguments)
         resultFuture.addListener(
             {
                 val result = runCatching { resultFuture.get() }.getOrNull()
                 if (result?.resultCode == SessionResult.RESULT_SUCCESS) {
-                    configuredRepeat = repeat
+                    configuredRepeat = configuration
                 }
                 onConfigured()
             },
@@ -343,4 +380,9 @@ class MediaControllerAudioController(
     private companion object {
         const val PROGRESS_UPDATE_MS = 16L
     }
+
+    private data class RepeatConfiguration(
+        val enabled: Boolean,
+        val delayMs: Long
+    )
 }

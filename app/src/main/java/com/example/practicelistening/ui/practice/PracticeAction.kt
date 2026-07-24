@@ -8,7 +8,12 @@ sealed interface PracticeAction {
     data object NextSentence : PracticeAction
     data object NextSentenceAndPlay : PracticeAction
     data class PlaySentence(val sentenceId: Long) : PracticeAction
-    data class PlaySentenceRepeated(val sentenceId: Long) : PracticeAction
+    data class PlaySentenceRepeated(
+        val sentenceId: Long,
+        val repeatDelayMs: Long
+    ) : PracticeAction
+    data class UpdateSentenceRepeatDelay(val repeatDelayMs: Long) : PracticeAction
+    data class CloseSentenceEditor(val sentenceId: Long) : PracticeAction
     data class TranscribeSentence(val sentenceId: Long) : PracticeAction
     data class TranslateSentence(val sentenceId: Long) : PracticeAction
     data class DeleteSentenceBoundary(

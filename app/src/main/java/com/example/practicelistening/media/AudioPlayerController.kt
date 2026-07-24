@@ -37,6 +37,12 @@ interface AudioPlayerController {
     fun setPractice(practice: AudioPractice)
     fun pause()
     fun seekTo(positionMs: Long, playWhenReady: Boolean = false)
-    fun playRange(startMs: Long, endMs: Long, repeat: Boolean = false)
+    fun playRange(
+        startMs: Long,
+        endMs: Long,
+        repeat: Boolean = false,
+        repeatDelayMs: Long = SentenceRepeatPolicy.DEFAULT_REPLAY_DELAY_MS
+    )
+    fun updateRepeatDelay(repeatDelayMs: Long)
     fun release()
 }

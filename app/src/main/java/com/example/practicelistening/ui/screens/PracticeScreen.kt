@@ -413,14 +413,20 @@ fun PracticeScreen(
     state.sentences.firstOrNull { it.id == sentenceEditorId }?.let { sentence ->
         SentenceEditorDialog(
             sentence = sentence,
-            onPlay = { repeat ->
+            onPlay = { repeat, repeatDelayMs ->
                 onAction(
                     if (repeat) {
-                        PracticeAction.PlaySentenceRepeated(sentence.id)
+                        PracticeAction.PlaySentenceRepeated(
+                            sentenceId = sentence.id,
+                            repeatDelayMs = repeatDelayMs
+                        )
                     } else {
                         PracticeAction.PlaySentence(sentence.id)
                     }
                 )
+            },
+            onRepeatDelayChanged = { repeatDelayMs ->
+                onAction(PracticeAction.UpdateSentenceRepeatDelay(repeatDelayMs))
             },
             onTranscribe = {
                 onAction(PracticeAction.TranscribeSentence(sentence.id))
@@ -438,7 +444,10 @@ fun PracticeScreen(
                     )
                 )
             },
-            onDismiss = { sentenceEditorId = null }
+            onDismiss = {
+                onAction(PracticeAction.CloseSentenceEditor(sentence.id))
+                sentenceEditorId = null
+            }
         )
     }
 

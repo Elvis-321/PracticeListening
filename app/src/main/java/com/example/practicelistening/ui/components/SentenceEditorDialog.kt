@@ -1,9 +1,10 @@
-package com.example.practicelistening.ui.components
+    package com.example.practicelistening.ui.components
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -15,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PlayArrow
@@ -25,6 +27,8 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,7 +58,8 @@ import kotlinx.coroutines.delay
 @Composable
 fun SentenceEditorDialog(
     sentence: Sentence,
-    onPlay: (repeat: Boolean) -> Unit,
+    onPlay: (repeat: Boolean, repeatDelayMs: Long) -> Unit,
+    onRepeatDelayChanged: (repeatDelayMs: Long) -> Unit,
     onTranscribe: () -> Unit,
     onTranslate: () -> Unit,
     onSave: (
@@ -78,6 +83,10 @@ fun SentenceEditorDialog(
         mutableStateOf(false)
     }
     var repeatPlayback by rememberSaveable(sentence.id) { mutableStateOf(false) }
+    var repeatDelayMs by rememberSaveable(sentence.id) {
+        mutableStateOf(DEFAULT_REPEAT_DELAY_MS)
+    }
+    var repeatDelayMenuExpanded by remember { mutableStateOf(false) }
     val hasChanges = originalText != sentence.originalText ||
         translatedText != sentence.translatedText ||
         isHighlighted != sentence.isHighlighted
@@ -130,17 +139,48 @@ fun SentenceEditorDialog(
                     }
                 }
 
-                IconModeSwitch(
-                    selectedValue = repeatPlayback,
-                    options = PLAYBACK_MODE_OPTIONS,
-                    onSelected = { repeat ->
-                        repeatPlayback = repeat
-                        onPlay(repeat)
-                    },
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                    iconSize = ACTION_ICON_SIZE,
-                    buttonSize = ACTION_BUTTON_SIZE
-                )
+                Box(modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    IconModeSwitch(
+                        selectedValue = repeatPlayback,
+                        options = PLAYBACK_MODE_OPTIONS,
+                        onSelected = { repeat ->
+                            repeatPlayback = repeat
+                            onPlay(repeat, repeatDelayMs)
+                        },
+                        onOptionLongClick = { repeat ->
+                            if (repeat) {
+                                repeatDelayMenuExpanded = true
+                            }
+                        },
+                        iconSize = ACTION_ICON_SIZE,
+                        buttonSize = ACTION_BUTTON_SIZE
+                    )
+                    DropdownMenu(
+                        expanded = repeatDelayMenuExpanded,
+                        onDismissRequest = { repeatDelayMenuExpanded = false }
+                    ) {
+                        REPEAT_DELAY_OPTIONS.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                trailingIcon = {
+                                    if (repeatDelayMs == option.durationMs) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Seleccionado"
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    repeatDelayMs = option.durationMs
+                                    repeatDelayMenuExpanded = false
+                                    if (repeatPlayback) {
+                                        onRepeatDelayChanged(option.durationMs)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
 
                 IconButton(
                     onClick = { isHighlighted = !isHighlighted },
@@ -297,6 +337,18 @@ private fun AssistedTextField(
 private val ACTION_BUTTON_SIZE = 64.dp
 private val ACTION_ICON_SIZE = 48.dp
 private const val KEYBOARD_VISIBILITY_DELAY_MS = 250L
+private const val DEFAULT_REPEAT_DELAY_MS = 1_000L
+private data class RepeatDelayOption(
+    val durationMs: Long,
+    val label: String
+)
+
+private val REPEAT_DELAY_OPTIONS = listOf(
+    RepeatDelayOption(durationMs = 1_000L, label = "1 segundo"),
+    RepeatDelayOption(durationMs = 1_500L, label = "1.5 segundos"),
+    RepeatDelayOption(durationMs = 2_000L, label = "2 segundos")
+)
+
 private val PLAYBACK_MODE_OPTIONS = listOf(
     IconModeOption(
         value = false,
