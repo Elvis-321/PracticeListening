@@ -51,7 +51,8 @@ data class WaveformRegion(
 data class WaveformSelectionRegion(
     val id: String,
     val startProgress: Float,
-    val endProgress: Float
+    val endProgress: Float,
+    val isLongPressEnabled: Boolean = false
 )
 
 enum class WaveformRegionType {
@@ -80,7 +81,8 @@ fun InteractiveWaveform(
     onMarkerLongPressed: (String) -> Unit = {},
     onMarkerDragged: (String, Float) -> Unit = { _, _ -> },
     onMarkerDragFinished: (String) -> Unit = {},
-    onRegionSelected: (String) -> Unit = {}
+    onRegionSelected: (String) -> Unit = {},
+    onRegionLongPressed: (String, Float) -> Unit = { _, _ -> }
 ) {
     val visibleAmplitudes = amplitudes.ifEmpty { listOf(0.08f) }
     val textMeasurer = rememberTextMeasurer()
@@ -94,6 +96,7 @@ fun InteractiveWaveform(
     val currentOnMarkerDragged = rememberUpdatedState(onMarkerDragged)
     val currentOnMarkerDragFinished = rememberUpdatedState(onMarkerDragFinished)
     val currentOnRegionSelected = rememberUpdatedState(onRegionSelected)
+    val currentOnRegionLongPressed = rememberUpdatedState(onRegionLongPressed)
 
     Column(
         modifier = modifier
@@ -163,6 +166,16 @@ fun InteractiveWaveform(
                         markerToSelect?.let { marker ->
                             currentOnMarkerSelected.value(marker.id)
                         }
+                        val touchedRegion = if (markerToSelect == null) {
+                            WaveformRegionHitTest.regionAt(
+                                regions = currentSelectionRegions.value,
+                                pointerProgress = down.position.x / size.width,
+                                canvasWidthPx = size.width.toFloat(),
+                                minimumWidthPx = currentMinimumSelectionWidth.value.toPx()
+                            )
+                        } else {
+                            null
+                        }
 
                         var pendingEvent: androidx.compose.ui.input.pointer.PointerEvent? = null
                         val longPressMarker = draggedMarker?.takeIf { marker ->
@@ -198,6 +211,46 @@ fun InteractiveWaveform(
                                 return@awaitEachGesture
                             }
                             if (interruption == LongPressInterruption.Released) {
+                                return@awaitEachGesture
+                            }
+                        }
+                        val longPressRegion = touchedRegion?.takeIf {
+                            it.isLongPressEnabled
+                        }
+                        if (longPressRegion != null) {
+                            val interruption = withTimeoutOrNull(
+                                viewConfiguration.longPressTimeoutMillis
+                            ) {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pressedPointers = event.changes.filter { it.pressed }
+                                    if (pressedPointers.isEmpty()) {
+                                        return@withTimeoutOrNull LongPressInterruption.Released
+                                    }
+                                    val primaryPointer = pressedPointers.first()
+                                    val movedBeyondTouchSlop = (
+                                        primaryPointer.position - down.position
+                                    ).getDistance() >= horizontalTouchSlop
+                                    if (pressedPointers.size >= 2 || movedBeyondTouchSlop) {
+                                        pendingEvent = event
+                                        return@withTimeoutOrNull LongPressInterruption.GestureChanged
+                                    }
+                                }
+                            }
+                            if (interruption == null) {
+                                currentOnRegionLongPressed.value(
+                                    longPressRegion.id,
+                                    down.position.x / size.width
+                                )
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    event.changes.forEach { it.consume() }
+                                    if (event.changes.none { it.pressed }) break
+                                }
+                                return@awaitEachGesture
+                            }
+                            if (interruption == LongPressInterruption.Released) {
+                                currentOnRegionSelected.value(longPressRegion.id)
                                 return@awaitEachGesture
                             }
                         }
@@ -237,12 +290,7 @@ fun InteractiveWaveform(
                                     !regionTapCancelled &&
                                     !markerWasDragged
                                 ) {
-                                    WaveformRegionHitTest.regionAt(
-                                        regions = currentSelectionRegions.value,
-                                        pointerProgress = down.position.x / size.width,
-                                        canvasWidthPx = size.width.toFloat(),
-                                        minimumWidthPx = currentMinimumSelectionWidth.value.toPx()
-                                    )?.let { region ->
+                                    touchedRegion?.let { region ->
                                         currentOnRegionSelected.value(region.id)
                                     }
                                 }

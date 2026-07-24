@@ -95,6 +95,9 @@ fun PracticeScreen(
     var boundaryPendingDeletion by remember {
         mutableStateOf<WaveformMarkerSelection.SentenceBoundary?>(null)
     }
+    var sentenceRegionContextMenu by remember {
+        mutableStateOf<SentenceRegionContextMenu?>(null)
+    }
     val sentenceListState = rememberLazyListState()
     val filteredSentences = state.visibleSentences
     val activeSentenceIndex = filteredSentences.indexOfFirst {
@@ -104,6 +107,12 @@ fun PracticeScreen(
     LaunchedEffect(activeSentenceIndex, state.sentenceFilter) {
         if (activeSentenceIndex >= 0) {
             sentenceListState.animateScrollToItem(activeSentenceIndex)
+        }
+    }
+
+    LaunchedEffect(state.activeSentenceId) {
+        sentenceRegionContextMenu = sentenceRegionContextMenu?.takeIf {
+            it.sentenceId == state.activeSentenceId
         }
     }
 
@@ -209,7 +218,8 @@ fun PracticeScreen(
                 visibleEndMs,
                 windowStartMs,
                 visibleWindowDurationMs
-            )
+            ),
+            isLongPressEnabled = sentence.id == state.activeSentenceId
         )
     }
     val markerSelections = buildMap<String, WaveformMarkerSelection> {
@@ -314,31 +324,49 @@ fun PracticeScreen(
                     interactiveMarkers = interactiveMarkers,
                     onZoomChange = {
                         boundaryContextMenu = null
+                        sentenceRegionContextMenu = null
                         onAction(PracticeAction.ChangeWaveformZoom(it))
                     },
                     onMarkerSelected = { markerId ->
                         boundaryContextMenu = null
+                        sentenceRegionContextMenu = null
                         markerSelections[markerId]?.let { marker ->
                             onAction(PracticeAction.SelectWaveformMarker(marker))
                         }
                     },
                     onMarkerLongPressed = { markerId ->
+                        sentenceRegionContextMenu = null
                         boundaryContextMenu = markerSelections[markerId] as?
                             WaveformMarkerSelection.SentenceBoundary
                     },
                     onMarkerDragged = { _, pointerFraction ->
                         boundaryContextMenu = null
+                        sentenceRegionContextMenu = null
                         onAction(PracticeAction.DragWaveformMarker(pointerFraction))
                     },
                     onMarkerDragFinished = {
                         onAction(PracticeAction.CommitWaveformMarkerDrag)
                     },
                     onRegionSelected = { regionId ->
+                        boundaryContextMenu = null
+                        sentenceRegionContextMenu = null
                         selectableSentenceIds[regionId]?.let { sentence ->
                             onAction(
                                 PracticeAction.SelectSentenceFromWaveform(sentence.id)
                             )
                         }
+                    },
+                    onRegionLongPressed = { regionId, anchorProgress ->
+                        boundaryContextMenu = null
+                        selectableSentenceIds[regionId]
+                            ?.takeIf { it.id == state.activeSentenceId }
+                            ?.let { sentence ->
+                                onAction(PracticeAction.Pause)
+                                sentenceRegionContextMenu = SentenceRegionContextMenu(
+                                    sentenceId = sentence.id,
+                                    anchorProgress = anchorProgress
+                                )
+                            }
                     }
                 )
 
@@ -375,6 +403,58 @@ fun PracticeScreen(
                                     }
                                 )
                             }
+                        }
+                    }
+                }
+
+                sentenceRegionContextMenu?.let { contextMenu ->
+                    val sentence = state.sentences.firstOrNull {
+                        it.id == contextMenu.sentenceId &&
+                            it.id == state.activeSentenceId
+                    } ?: return@let
+                    val anchorSize = 48.dp
+                    val maximumOffset = (maxWidth - anchorSize).coerceAtLeast(0.dp)
+                    val anchorOffset = (
+                        maxWidth * contextMenu.anchorProgress - anchorSize / 2
+                    ).coerceIn(0.dp, maximumOffset)
+                    Box(
+                        modifier = Modifier
+                            .offset(x = anchorOffset, y = 48.dp)
+                            .size(anchorSize)
+                    ) {
+                        DropdownMenu(
+                            expanded = true,
+                            onDismissRequest = { sentenceRegionContextMenu = null }
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (sentence.isHighlighted) {
+                                            "Desdestacar"
+                                        } else {
+                                            "Destacar"
+                                        }
+                                    )
+                                },
+                                onClick = {
+                                    onAction(
+                                        PracticeAction.ToggleSentenceHighlight(sentence.id)
+                                    )
+                                    sentenceRegionContextMenu = null
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Editar") },
+                                onClick = {
+                                    sentenceEditorId = sentence.id
+                                    sentenceRegionContextMenu = null
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Eliminar") },
+                                enabled = false,
+                                onClick = {}
+                            )
                         }
                     }
                 }
@@ -754,6 +834,11 @@ private fun boundaryMarkerId(leftSentenceId: Long, rightSentenceId: Long): Strin
 }
 
 private fun sentenceRegionId(sentenceId: Long): String = "sentence:$sentenceId"
+
+private data class SentenceRegionContextMenu(
+    val sentenceId: Long,
+    val anchorProgress: Float
+)
 
 private const val PLAYBACK_CURSOR_MARKER_ID = "playback_cursor"
 private val MIN_SELECTABLE_SENTENCE_WIDTH = 56.dp

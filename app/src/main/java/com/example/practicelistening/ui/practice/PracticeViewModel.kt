@@ -99,6 +99,9 @@ class PracticeViewModel(
             is PracticeAction.SelectSentenceFromWaveform -> {
                 selectSentenceFromWaveform(action.sentenceId)
             }
+            is PracticeAction.ToggleSentenceHighlight -> {
+                toggleSentenceHighlight(action.sentenceId)
+            }
             is PracticeAction.TranscribeSentence -> {
                 requestSentenceTranscription(action.sentenceId)
             }
@@ -447,6 +450,20 @@ class PracticeViewModel(
                 originalText = action.originalText.trim(),
                 translatedText = action.translatedText.trim(),
                 isHighlighted = action.isHighlighted
+            )
+        }
+    }
+
+    private fun toggleSentenceHighlight(sentenceId: Long) {
+        val sentence = _uiState.value.sentences.firstOrNull {
+            it.id == sentenceId
+        } ?: return
+        viewModelScope.launch {
+            repository.updateSentenceDetails(
+                sentenceId = sentence.id,
+                originalText = sentence.originalText,
+                translatedText = sentence.translatedText,
+                isHighlighted = !sentence.isHighlighted
             )
         }
     }
