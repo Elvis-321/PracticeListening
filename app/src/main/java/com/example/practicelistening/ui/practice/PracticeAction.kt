@@ -36,7 +36,14 @@ sealed interface PracticeAction {
         val isHighlighted: Boolean
     ) : PracticeAction
     data object SplitCurrentSentence : PracticeAction
-    data class ChangeWaveformZoom(val windowDurationMs: Long) : PracticeAction
+    data class ChangeWaveformZoom(
+        val windowDurationMs: Long,
+        val anchorProgress: Float,
+        val centerOnCursor: Boolean
+    ) : PracticeAction
+    data class PanWaveform(
+        val pointerDeltaFraction: Float
+    ) : PracticeAction
     data class SelectWaveformMarker(
         val marker: WaveformMarkerSelection
     ) : PracticeAction

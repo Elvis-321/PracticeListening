@@ -48,6 +48,7 @@ class PracticeViewModel(
     private var markerAutoScrollDirection = 0
     private var markerPointerFraction = 0f
     private var waveformRegionSelectionId: Long? = null
+    private var isWaveformViewportManuallyPositioned = false
 
     init {
         observePlayer()
@@ -65,6 +66,7 @@ class PracticeViewModel(
             pendingPlaybackReset = null
             isUserSeeking = false
             resumeAfterUserSeek = false
+            isWaveformViewportManuallyPositioned = false
             _uiState.value = PracticeUiState(content = content)
             observePractice(content.id)
         } else {
@@ -122,9 +124,10 @@ class PracticeViewModel(
             }
             is PracticeAction.SaveSentenceDetails -> saveSentenceDetails(action)
             PracticeAction.SplitCurrentSentence -> splitCurrentSentence()
-            is PracticeAction.ChangeWaveformZoom -> changeWaveformZoom(
-                action.windowDurationMs
-            )
+            is PracticeAction.ChangeWaveformZoom -> changeWaveformZoom(action)
+            is PracticeAction.PanWaveform -> {
+                panWaveform(action.pointerDeltaFraction)
+            }
             is PracticeAction.SelectWaveformMarker -> selectWaveformMarker(action.marker)
             is PracticeAction.DragWaveformMarker -> dragWaveformMarker(
                 action.pointerFraction
@@ -196,6 +199,9 @@ class PracticeViewModel(
     private fun observePlayer() {
         viewModelScope.launch {
             audioPlayer.state.collectLatest { playerState ->
+                if (playerState.isPlaying && !_uiState.value.isPlaying) {
+                    isWaveformViewportManuallyPositioned = false
+                }
                 if (playerState.isPlaying) {
                     cursorBoundaryTimeMs = null
                     waveformRegionSelectionId = null
@@ -221,12 +227,20 @@ class PracticeViewModel(
                     } else {
                         playerState.waveformPositionMs
                     }
-                    val windowStart = WaveformViewport.keepPositionVisible(
-                        positionMs = waveformPosition,
-                        currentStartMs = currentState.waveformWindowStartMs,
-                        windowDurationMs = currentState.waveformWindowMs,
-                        mediaDurationMs = playerState.durationMs
-                    )
+                    val windowStart = if (isWaveformViewportManuallyPositioned) {
+                        WaveformViewport.clampStart(
+                            requestedStartMs = currentState.waveformWindowStartMs,
+                            windowDurationMs = currentState.waveformWindowMs,
+                            mediaDurationMs = playerState.durationMs
+                        )
+                    } else {
+                        WaveformViewport.keepPositionVisible(
+                            positionMs = waveformPosition,
+                            currentStartMs = currentState.waveformWindowStartMs,
+                            windowDurationMs = currentState.waveformWindowMs,
+                            mediaDurationMs = playerState.durationMs
+                        )
+                    }
                     deriveState(
                         currentState.copy(
                             currentPositionMs = position,
@@ -273,6 +287,7 @@ class PracticeViewModel(
             return
         }
 
+        isWaveformViewportManuallyPositioned = false
         val sentenceIndex = sentencePivotIndex(state)
         val sentence = state.sentences.getOrNull(sentenceIndex) ?: return
         val pausedRange = audioPlayer.state.value.playbackRange
@@ -375,6 +390,7 @@ class PracticeViewModel(
 
         stopMarkerAutoScroll()
         pausePlayback()
+        isWaveformViewportManuallyPositioned = false
         focusedSentenceId = SentenceTimeline.sentenceAt(state.sentences, target)?.id
         cursorBoundaryTimeMs = target
         isUserSeeking = false
@@ -427,20 +443,35 @@ class PracticeViewModel(
         } ?: return
 
         stopMarkerAutoScroll()
-        pausePlayback()
         isUserSeeking = false
         resumeAfterUserSeek = false
+        isWaveformViewportManuallyPositioned = false
         waveformRegionSelectionId = sentence.id
         focusedSentenceId = sentence.id
         cursorBoundaryTimeMs = sentence.startTimeMs
-        _uiState.update {
+        _uiState.update { currentState ->
             deriveState(
-                it.copy(
+                currentState.copy(
+                    currentPositionMs = sentence.startTimeMs,
+                    waveformCursorPositionMs = sentence.startTimeMs,
                     activeSentenceId = sentence.id,
-                    isDraggingWaveformMarker = false
+                    isPlaying = false,
+                    isPlaybackRequested = false,
+                    selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
+                    isDraggingWaveformMarker = false,
+                    waveformWindowStartMs = WaveformViewport.keepPositionVisible(
+                        positionMs = sentence.startTimeMs,
+                        currentStartMs = currentState.waveformWindowStartMs,
+                        windowDurationMs = currentState.waveformWindowMs,
+                        mediaDurationMs = currentState.durationMs
+                    )
                 )
             )
         }
+        audioPlayer.seekTo(
+            positionMs = sentence.startTimeMs,
+            playWhenReady = false
+        )
     }
 
     private fun saveSentenceDetails(action: PracticeAction.SaveSentenceDetails) {
@@ -547,6 +578,7 @@ class PracticeViewModel(
         val state = _uiState.value
         val sentence = state.sentences.getOrNull(index) ?: return
         stopMarkerAutoScroll()
+        isWaveformViewportManuallyPositioned = false
         waveformRegionSelectionId = null
         focusedSentenceId = sentence.id
         cursorBoundaryTimeMs = sentence.startTimeMs.takeUnless { shouldPlay }
@@ -604,6 +636,7 @@ class PracticeViewModel(
     private fun previewSeek(positionMs: Long) {
         val state = _uiState.value
         if (!state.isPrepared) return
+        isWaveformViewportManuallyPositioned = false
         if (!isUserSeeking) {
             resumeAfterUserSeek = state.isPlaybackRequested
             audioPlayer.pause()
@@ -676,24 +709,63 @@ class PracticeViewModel(
         }
     }
 
-    private fun changeWaveformZoom(requestedWindowMs: Long) {
+    private fun changeWaveformZoom(
+        action: PracticeAction.ChangeWaveformZoom
+    ) {
         val state = _uiState.value
+        beginManualViewportInteraction()
         val windowDuration = WaveformViewport.windowDuration(
-            requestedDurationMs = requestedWindowMs,
+            requestedDurationMs = action.windowDurationMs,
             mediaDurationMs = state.durationMs,
             minimumDurationMs = MIN_WAVEFORM_WINDOW_MS,
             defaultDurationMs = DEFAULT_WAVEFORM_WINDOW_MS
         )
+        val windowStart = if (action.centerOnCursor) {
+            WaveformViewport.centeredStart(
+                positionMs = state.waveformCursorPositionMs,
+                windowDurationMs = windowDuration,
+                mediaDurationMs = state.durationMs
+            )
+        } else {
+            val anchorProgress = action.anchorProgress.coerceIn(0f, 1f)
+            val anchorTimeMs = (
+                state.waveformWindowStartMs +
+                    anchorProgress * state.waveformWindowMs
+            ).roundToLong()
+            WaveformViewport.anchoredStart(
+                anchorTimeMs = anchorTimeMs,
+                anchorProgress = anchorProgress,
+                windowDurationMs = windowDuration,
+                mediaDurationMs = state.durationMs
+            )
+        }
         _uiState.update {
             it.copy(
                 waveformWindowMs = windowDuration,
-                waveformWindowStartMs = WaveformViewport.centeredStart(
-                    positionMs = it.waveformCursorPositionMs,
-                    windowDurationMs = windowDuration,
-                    mediaDurationMs = it.durationMs
+                waveformWindowStartMs = windowStart
+            )
+        }
+    }
+
+    private fun panWaveform(pointerDeltaFraction: Float) {
+        if (!pointerDeltaFraction.isFinite() || pointerDeltaFraction == 0f) return
+        beginManualViewportInteraction()
+        _uiState.update { state ->
+            state.copy(
+                waveformWindowStartMs = WaveformViewport.panStart(
+                    currentStartMs = state.waveformWindowStartMs,
+                    pointerDeltaFraction = pointerDeltaFraction,
+                    windowDurationMs = state.waveformWindowMs,
+                    mediaDurationMs = state.durationMs
                 )
             )
         }
+    }
+
+    private fun beginManualViewportInteraction() {
+        if (isWaveformViewportManuallyPositioned) return
+        isWaveformViewportManuallyPositioned = true
+        stopMarkerAutoScroll()
     }
 
     private fun selectWaveformMarker(marker: WaveformMarkerSelection) {
@@ -733,10 +805,7 @@ class PracticeViewModel(
     private fun moveSelectedMarkerToPointer() {
         val state = _uiState.value
         val marker = state.selectedWaveformMarker ?: return
-        val visibleWindowDuration = minOf(
-            state.waveformWindowMs,
-            state.durationMs.takeIf { it > 0L } ?: state.waveformWindowMs
-        ).coerceAtLeast(1L)
+        val visibleWindowDuration = state.waveformWindowMs.coerceAtLeast(1L)
         val requestedTimeMs = (
             state.waveformWindowStartMs +
                 markerPointerFraction.coerceIn(0f, 1f) * visibleWindowDuration
@@ -842,20 +911,20 @@ class PracticeViewModel(
         markerAutoScrollJob = viewModelScope.launch {
             while (isActive && canAutoScroll(direction)) {
                 val state = _uiState.value
-                val visibleWindowDuration = minOf(
-                    state.waveformWindowMs,
-                    state.durationMs.takeIf { it > 0L } ?: state.waveformWindowMs
-                ).coerceAtLeast(1L)
+                val visibleWindowDuration = state.waveformWindowMs.coerceAtLeast(1L)
                 val shiftMs = (
                     visibleWindowDuration * AUTO_SCROLL_WINDOWS_PER_SECOND *
                         AUTO_SCROLL_FRAME_MS / 1_000f
                 ).roundToLong().coerceAtLeast(1L)
-                val maximumStart = (
-                    state.durationMs - visibleWindowDuration
-                ).coerceAtLeast(0L)
                 val newStart = (
                     state.waveformWindowStartMs + direction * shiftMs
-                ).coerceIn(0L, maximumStart)
+                ).coerceIn(
+                    WaveformViewport.minimumStart(visibleWindowDuration),
+                    WaveformViewport.maximumStart(
+                        windowDurationMs = visibleWindowDuration,
+                        mediaDurationMs = state.durationMs
+                    )
+                )
                 if (newStart == state.waveformWindowStartMs) break
 
                 _uiState.update { it.copy(waveformWindowStartMs = newStart) }
@@ -871,13 +940,15 @@ class PracticeViewModel(
         val marker = state.selectedWaveformMarker ?: return false
         val bounds = markerBounds(marker) ?: return false
         val markerTimeMs = markerTime(marker, state.sentences) ?: return false
-        val visibleWindowDuration = minOf(
-            state.waveformWindowMs,
-            state.durationMs.takeIf { it > 0L } ?: state.waveformWindowMs
-        ).coerceAtLeast(1L)
-        val maximumStart = (state.durationMs - visibleWindowDuration).coerceAtLeast(0L)
+        val visibleWindowDuration = state.waveformWindowMs.coerceAtLeast(1L)
+        val minimumStart = WaveformViewport.minimumStart(visibleWindowDuration)
+        val maximumStart = WaveformViewport.maximumStart(
+            windowDurationMs = visibleWindowDuration,
+            mediaDurationMs = state.durationMs
+        )
         return when {
-            direction < 0 -> state.waveformWindowStartMs > 0L && markerTimeMs > bounds.first
+            direction < 0 -> state.waveformWindowStartMs > minimumStart &&
+                markerTimeMs > bounds.first
             direction > 0 -> state.waveformWindowStartMs < maximumStart &&
                 markerTimeMs < bounds.last
             else -> false
@@ -1016,6 +1087,7 @@ class PracticeViewModel(
         cursorBoundaryTimeMs = null
         pendingPlaybackReset = null
         persistedSentences = emptyList()
+        isWaveformViewportManuallyPositioned = false
         audioPlayer.release()
         _uiState.value = PracticeUiState()
     }

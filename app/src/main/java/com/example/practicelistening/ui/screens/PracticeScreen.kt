@@ -73,8 +73,10 @@ import com.example.practicelistening.ui.practice.PracticeMode
 import com.example.practicelistening.ui.practice.PracticeUiState
 import com.example.practicelistening.ui.practice.SentenceFilter
 import com.example.practicelistening.ui.practice.WaveformMarkerSelection
+import com.example.practicelistening.ui.practice.WaveformViewport
 import com.example.practicelistening.ui.theme.AppSpacing
 import com.example.practicelistening.ui.theme.AppSemanticColors
+import kotlin.math.ceil
 
 @Composable
 fun PracticeScreen(
@@ -122,39 +124,68 @@ fun PracticeScreen(
         onAction(PracticeAction.ConsumeUserMessage)
     }
 
-    val maximumWindowStartMs = (
-        state.durationMs - state.waveformWindowMs
-    ).coerceAtLeast(0L)
-    val windowStartMs = state.waveformWindowStartMs.coerceIn(0L, maximumWindowStartMs)
+    val visibleWindowDurationMs = state.waveformWindowMs.coerceAtLeast(1L)
+    val windowStartMs = WaveformViewport.clampStart(
+        requestedStartMs = state.waveformWindowStartMs,
+        windowDurationMs = visibleWindowDurationMs,
+        mediaDurationMs = state.durationMs
+    )
+    val windowEndMs = windowStartMs + visibleWindowDurationMs
     val effectiveWaveformDurationMs = maxOf(
         state.durationMs,
         state.waveformProcessedUntilMs,
         1L
     )
-    val visibleStartIndex = (
-        windowStartMs.toDouble() /
-            effectiveWaveformDurationMs * state.waveformAmplitudes.size
-    ).toInt().coerceIn(0, state.waveformAmplitudes.size)
-    val visibleEndIndex = (
-        (windowStartMs + state.waveformWindowMs).toDouble() /
-            effectiveWaveformDurationMs * state.waveformAmplitudes.size
-    ).toInt().coerceIn(visibleStartIndex, state.waveformAmplitudes.size)
+    val waveformContentStartMs = maxOf(windowStartMs, 0L)
+        .coerceAtMost(effectiveWaveformDurationMs)
+    val waveformContentEndMs = minOf(windowEndMs, effectiveWaveformDurationMs)
+        .coerceAtLeast(0L)
+    val hasVisibleWaveformContent =
+        waveformContentEndMs > waveformContentStartMs &&
+            state.waveformAmplitudes.isNotEmpty()
+    val visibleStartIndex = if (hasVisibleWaveformContent) {
+        (
+            waveformContentStartMs.toDouble() /
+                effectiveWaveformDurationMs * state.waveformAmplitudes.size
+            ).toInt().coerceIn(0, state.waveformAmplitudes.size)
+    } else {
+        0
+    }
+    val visibleEndIndex = if (hasVisibleWaveformContent) {
+        ceil(
+            waveformContentEndMs.toDouble() /
+                effectiveWaveformDurationMs * state.waveformAmplitudes.size
+        ).toInt().coerceIn(visibleStartIndex, state.waveformAmplitudes.size)
+    } else {
+        visibleStartIndex
+    }
     val visibleWaveform = state.waveformAmplitudes.subList(
         visibleStartIndex,
         visibleEndIndex
     )
-    val visibleWindowDurationMs = if (
-        state.durationMs in 1 until state.waveformWindowMs
-    ) {
-        state.durationMs
+    val amplitudeStartProgress = if (hasVisibleWaveformContent) {
+        WaveformCoordinates.progressForTime(
+            timeMs = waveformContentStartMs,
+            windowStartMs = windowStartMs,
+            windowDurationMs = visibleWindowDurationMs
+        )
     } else {
-        state.waveformWindowMs
-    }.coerceAtLeast(1L)
+        0f
+    }
+    val amplitudeEndProgress = if (hasVisibleWaveformContent) {
+        WaveformCoordinates.progressForTime(
+            timeMs = waveformContentEndMs,
+            windowStartMs = windowStartMs,
+            windowDurationMs = visibleWindowDurationMs
+        )
+    } else {
+        0f
+    }
     val cursorProgress = WaveformCoordinates.progressForTime(
         timeMs = state.waveformCursorPositionMs,
         windowStartMs = windowStartMs,
         windowDurationMs = visibleWindowDurationMs
-    ).coerceIn(0f, 1f)
+    )
     val selectedBoundary = state.selectedWaveformMarker as?
         WaveformMarkerSelection.SentenceBoundary
     val shouldShowPlaybackCursor = state.isPrepared && selectedBoundary == null
@@ -311,7 +342,10 @@ fun PracticeScreen(
                     amplitudes = visibleWaveform,
                     cursorProgress = cursorProgress.takeIf { shouldShowPlaybackCursor },
                     windowStartMs = windowStartMs,
-                    windowDurationMs = state.waveformWindowMs,
+                    windowDurationMs = visibleWindowDurationMs,
+                    timelineDurationMs = effectiveWaveformDurationMs,
+                    amplitudeStartProgress = amplitudeStartProgress,
+                    amplitudeEndProgress = amplitudeEndProgress,
                     intervalMarkers = intervalMarkers,
                     intervalColor = MaterialTheme.colorScheme.tertiary,
                     regions = sentenceRegions,
@@ -322,10 +356,23 @@ fun PracticeScreen(
                     ),
                     highlightedRegionColor = AppSemanticColors.HighlightRegion,
                     interactiveMarkers = interactiveMarkers,
-                    onZoomChange = {
+                    onZoomChange = { zoomChange ->
                         boundaryContextMenu = null
                         sentenceRegionContextMenu = null
-                        onAction(PracticeAction.ChangeWaveformZoom(it))
+                        onAction(
+                            PracticeAction.ChangeWaveformZoom(
+                                windowDurationMs = zoomChange.windowDurationMs,
+                                anchorProgress = zoomChange.anchorProgress,
+                                centerOnCursor = zoomChange.centerOnCursor
+                            )
+                        )
+                    },
+                    onPan = { pointerDeltaFraction ->
+                        boundaryContextMenu = null
+                        sentenceRegionContextMenu = null
+                        onAction(
+                            PracticeAction.PanWaveform(pointerDeltaFraction)
+                        )
                     },
                     onMarkerSelected = { markerId ->
                         boundaryContextMenu = null

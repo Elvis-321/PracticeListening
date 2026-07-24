@@ -60,6 +60,12 @@ enum class WaveformRegionType {
     Highlighted
 }
 
+data class WaveformZoomChange(
+    val windowDurationMs: Long,
+    val anchorProgress: Float,
+    val centerOnCursor: Boolean
+)
+
 @Composable
 fun InteractiveWaveform(
     modifier: Modifier = Modifier,
@@ -68,7 +74,11 @@ fun InteractiveWaveform(
     cursorProgress: Float? = null,
     windowStartMs: Long = 0L,
     windowDurationMs: Long = 10_000L,
-    onZoomChange: (Long) -> Unit = {},
+    timelineDurationMs: Long = windowDurationMs,
+    amplitudeStartProgress: Float = 0f,
+    amplitudeEndProgress: Float = 1f,
+    onZoomChange: (WaveformZoomChange) -> Unit = {},
+    onPan: (Float) -> Unit = {},
     intervalMarkers: List<Float> = emptyList(),
     intervalColor: Color = color,
     regions: List<WaveformRegion> = emptyList(),
@@ -84,10 +94,12 @@ fun InteractiveWaveform(
     onRegionSelected: (String) -> Unit = {},
     onRegionLongPressed: (String, Float) -> Unit = { _, _ -> }
 ) {
-    val visibleAmplitudes = amplitudes.ifEmpty { listOf(0.08f) }
+    val visibleAmplitudes = amplitudes
     val textMeasurer = rememberTextMeasurer()
     val currentWindowDuration = rememberUpdatedState(windowDurationMs)
+    val currentCursorProgress = rememberUpdatedState(cursorProgress)
     val currentOnZoomChange = rememberUpdatedState(onZoomChange)
+    val currentOnPan = rememberUpdatedState(onPan)
     val currentMarkers = rememberUpdatedState(interactiveMarkers)
     val currentSelectionRegions = rememberUpdatedState(selectionRegions)
     val currentMinimumSelectionWidth = rememberUpdatedState(minimumSelectionWidth)
@@ -106,6 +118,7 @@ fun InteractiveWaveform(
             color = color,
             windowStartMs = windowStartMs,
             windowDurationMs = windowDurationMs,
+            timelineDurationMs = timelineDurationMs,
             textMeasurer = textMeasurer
         )
 
@@ -154,7 +167,12 @@ fun InteractiveWaveform(
                             .takeIf { isInsideSelectedTriangleTouchArea }
                         var markerWasDragged = false
                         var dragStarted = false
+                        var panStarted = false
+                        var zoomStarted = false
                         var regionTapCancelled = false
+                        var zoomAnchorPointerId:
+                            androidx.compose.ui.input.pointer.PointerId? = null
+                        var gestureWindowDuration = currentWindowDuration.value.toDouble()
                         var lastDispatchedX = down.position.x
                         var latestPointerX = down.position.x
                         val horizontalTouchSlop = viewConfiguration.touchSlop
@@ -298,6 +316,7 @@ fun InteractiveWaveform(
                             }
 
                             if (pressedPointers.size >= 2) {
+                                zoomStarted = true
                                 regionTapCancelled = true
                                 if (markerWasDragged) {
                                     draggedMarker?.let { marker ->
@@ -307,27 +326,68 @@ fun InteractiveWaveform(
                                 markerWasDragged = true
                                 draggedMarker = null
                                 val zoom = event.calculateZoom()
-                                if (zoom != 1f) {
+                                if (zoom.isFinite() && zoom > 0f && zoom != 1f) {
+                                    val zoomPointers = pressedPointers.take(2)
+                                    val stationaryPointer = zoomAnchorPointerId
+                                        ?.let { anchorId ->
+                                            zoomPointers.firstOrNull {
+                                                it.id == anchorId
+                                            }
+                                        }
+                                        ?: zoomPointers.minBy { change ->
+                                            (
+                                                change.position - change.previousPosition
+                                            ).getDistance()
+                                        }.also { change ->
+                                            zoomAnchorPointerId = change.id
+                                        }
+                                    val minimumPointerX = zoomPointers.minOf {
+                                        it.position.x
+                                    }
+                                    val maximumPointerX = zoomPointers.maxOf {
+                                        it.position.x
+                                    }
+                                    val cursorX = currentCursorProgress.value?.let {
+                                        size.width * it
+                                    }
+                                    val cursorIsBetweenPointers = cursorX != null &&
+                                        cursorX in minimumPointerX..maximumPointerX
+                                    val anchorProgress = if (cursorIsBetweenPointers) {
+                                        stationaryPointer.position.x / size.width
+                                    } else {
+                                        currentCursorProgress.value
+                                            ?: stationaryPointer.position.x / size.width
+                                    }
                                     val amplifiedZoom = zoom.toDouble()
                                         .pow(ZOOM_SENSITIVITY)
-                                        .toFloat()
-                                    val newWindowDuration = (
-                                        currentWindowDuration.value / amplifiedZoom
-                                    ).toLong().coerceIn(MIN_WINDOW_MS, MAX_WINDOW_MS)
-                                    currentOnZoomChange.value(newWindowDuration)
+                                    gestureWindowDuration = (
+                                        gestureWindowDuration / amplifiedZoom
+                                    ).coerceIn(
+                                        MIN_WINDOW_MS.toDouble(),
+                                        MAX_WINDOW_MS.toDouble()
+                                    )
+                                    val newWindowDuration =
+                                        gestureWindowDuration.toLong()
+                                    currentOnZoomChange.value(
+                                        WaveformZoomChange(
+                                            windowDurationMs = newWindowDuration,
+                                            anchorProgress = anchorProgress,
+                                            centerOnCursor = !cursorIsBetweenPointers &&
+                                                currentCursorProgress.value != null
+                                        )
+                                    )
                                 }
                                 event.changes.forEach { change ->
                                     if (change.positionChanged()) change.consume()
                                 }
                             } else {
-                                val pointerDistance = (
-                                    pressedPointers.first().position - down.position
-                                ).getDistance()
+                                val change = pressedPointers.first()
+                                val pointerOffset = change.position - down.position
+                                val pointerDistance = pointerOffset.getDistance()
                                 if (pointerDistance >= horizontalTouchSlop) {
                                     regionTapCancelled = true
                                 }
                                 draggedMarker?.let { marker ->
-                                    val change = pressedPointers.first()
                                     latestPointerX = change.position.x
                                     val distanceFromDown = abs(
                                         change.position.x - down.position.x
@@ -351,13 +411,43 @@ fun InteractiveWaveform(
                                         change.consume()
                                     }
                                 }
+                                if (
+                                    !zoomStarted &&
+                                    draggedMarker == null &&
+                                    markerToSelect == null
+                                ) {
+                                    if (
+                                        !panStarted &&
+                                        abs(pointerOffset.x) >= horizontalTouchSlop &&
+                                        abs(pointerOffset.x) >= abs(pointerOffset.y)
+                                    ) {
+                                        panStarted = true
+                                    }
+                                    if (panStarted && change.positionChanged()) {
+                                        currentOnPan.value(
+                                            (change.position.x - change.previousPosition.x) /
+                                                size.width
+                                        )
+                                        change.consume()
+                                    }
+                                }
+                                if (zoomStarted && change.positionChanged()) {
+                                    change.consume()
+                                }
                             }
                         }
                     }
                 }
         ) {
             val centerY = size.height / 2
-            val spacing = size.width / visibleAmplitudes.size
+            val amplitudeStartX = size.width * amplitudeStartProgress.coerceIn(0f, 1f)
+            val amplitudeEndX = size.width * amplitudeEndProgress.coerceIn(0f, 1f)
+            val amplitudeWidth = (amplitudeEndX - amplitudeStartX).coerceAtLeast(0f)
+            val spacing = if (visibleAmplitudes.isEmpty()) {
+                0f
+            } else {
+                amplitudeWidth / visibleAmplitudes.size
+            }
 
             regions
                 .sortedBy { region ->
@@ -386,7 +476,7 @@ fun InteractiveWaveform(
                 }
 
             visibleAmplitudes.forEachIndexed { index, amplitude ->
-                val x = spacing * index + spacing / 2
+                val x = amplitudeStartX + spacing * index + spacing / 2
                 val visualAmplitude = (amplitude * AMPLITUDE_VISUAL_GAIN).coerceIn(0f, 1f)
                 val halfHeight = size.height * visualAmplitude * 0.48f
                 drawLine(
@@ -409,7 +499,7 @@ fun InteractiveWaveform(
                 )
             }
 
-            cursorProgress?.coerceIn(0f, 1f)?.let { progress ->
+            cursorProgress?.takeIf { it in 0f..1f }?.let { progress ->
                 val cursorX = size.width * progress
                 drawLine(
                     color = color,
@@ -454,12 +544,18 @@ private fun TimeRuler(
     color: Color,
     windowStartMs: Long,
     windowDurationMs: Long,
+    timelineDurationMs: Long,
     textMeasurer: androidx.compose.ui.text.TextMeasurer
 ) {
     val majorStepMs = rulerMajorStep(windowDurationMs)
     val minorStepMs = (majorStepMs / RULER_MINOR_DIVISIONS).coerceAtLeast(1L)
-    val firstTickMs = ((windowStartMs + minorStepMs - 1) / minorStepMs) * minorStepMs
-    val endMs = windowStartMs + windowDurationMs
+    val visibleTimelineStartMs = windowStartMs.coerceAtLeast(0L)
+    val firstTickMs = (
+        (visibleTimelineStartMs + minorStepMs - 1) / minorStepMs
+    ) * minorStepMs
+    val endMs = (windowStartMs + windowDurationMs).coerceAtMost(
+        timelineDurationMs.coerceAtLeast(0L)
+    )
     val textStyle = TextStyle(color = color.copy(alpha = 0.85f), fontSize = 9.sp)
 
     Canvas(
@@ -467,6 +563,7 @@ private fun TimeRuler(
             .fillMaxWidth()
             .height(20.dp)
     ) {
+        if (endMs < firstTickMs) return@Canvas
         val tickCount = ((endMs - firstTickMs) / minorStepMs)
             .toInt()
             .coerceAtMost(MAX_RULER_TICKS)
