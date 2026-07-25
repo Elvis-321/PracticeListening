@@ -576,6 +576,8 @@ fun PracticeScreen(
     state.sentences.firstOrNull { it.id == sentenceEditorId }?.let { sentence ->
         SentenceEditorDialog(
             sentence = sentence,
+            isPlaybackRequested = state.isPlaybackRequested &&
+                state.activeSentenceId == sentence.id,
             onPlay = { repeat, repeatDelayMs ->
                 onAction(
                     if (repeat) {
@@ -586,6 +588,17 @@ fun PracticeScreen(
                     } else {
                         PracticeAction.PlaySentence(sentence.id)
                     }
+                )
+            },
+            onPause = {
+                onAction(PracticeAction.Pause)
+            },
+            onPlaybackModeChanged = { repeat, repeatDelayMs ->
+                onAction(
+                    PracticeAction.UpdateSentencePlaybackMode(
+                        repeat = repeat,
+                        repeatDelayMs = repeatDelayMs
+                    )
                 )
             },
             onRepeatDelayChanged = { repeatDelayMs ->

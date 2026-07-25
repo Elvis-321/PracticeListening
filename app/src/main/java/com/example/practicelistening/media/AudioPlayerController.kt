@@ -43,6 +43,7 @@ interface AudioPlayerController {
         repeat: Boolean = false,
         repeatDelayMs: Long = SentenceRepeatPolicy.DEFAULT_REPLAY_DELAY_MS
     )
+    fun updateRepeatMode(repeat: Boolean, repeatDelayMs: Long)
     fun updateRepeatDelay(repeatDelayMs: Long)
     fun release()
 }

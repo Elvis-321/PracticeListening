@@ -92,6 +92,12 @@ class PracticeViewModel(
                 repeat = true,
                 repeatDelayMs = action.repeatDelayMs
             )
+            is PracticeAction.UpdateSentencePlaybackMode -> {
+                audioPlayer.updateRepeatMode(
+                    repeat = action.repeat,
+                    repeatDelayMs = action.repeatDelayMs
+                )
+            }
             is PracticeAction.UpdateSentenceRepeatDelay -> {
                 audioPlayer.updateRepeatDelay(action.repeatDelayMs)
             }

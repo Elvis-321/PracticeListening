@@ -12,6 +12,10 @@ sealed interface PracticeAction {
         val sentenceId: Long,
         val repeatDelayMs: Long
     ) : PracticeAction
+    data class UpdateSentencePlaybackMode(
+        val repeat: Boolean,
+        val repeatDelayMs: Long
+    ) : PracticeAction
     data class UpdateSentenceRepeatDelay(val repeatDelayMs: Long) : PracticeAction
     data class CloseSentenceEditor(val sentenceId: Long) : PracticeAction
     data class SelectSentenceFromWaveform(val sentenceId: Long) : PracticeAction
