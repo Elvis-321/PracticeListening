@@ -38,6 +38,8 @@ class MediaControllerAudioController(
     private var controller: MediaController? = null
     private var practice: AudioPractice? = null
     private var appliedPractice: AudioPractice? = null
+    private var navigationSentenceIds: List<Long>? = null
+    private var timelineMutationPending = false
     private var serviceConfiguration: ActivePlaybackConfiguration? = null
     private var pendingPlaybackIntent: Boolean? = null
     private var pendingSeek: PendingSeek? = null
@@ -59,6 +61,22 @@ class MediaControllerAudioController(
             )
         }
         controller?.let { applyPractice(this.practice ?: return) }
+    }
+
+    override fun setNavigationSentenceIds(sentenceIds: List<Long>) {
+        val normalizedIds = sentenceIds.distinct()
+        if (navigationSentenceIds == normalizedIds) return
+        navigationSentenceIds = normalizedIds
+        val currentPractice = practice ?: return
+        if (controller != null) {
+            sendPracticeTimeline(navigationRanges(currentPractice))
+        }
+    }
+
+    override fun setTimelineMutationPending(pending: Boolean) {
+        if (timelineMutationPending == pending) return
+        timelineMutationPending = pending
+        sendTimelineMutationState()
     }
 
     override fun pause() {
@@ -214,6 +232,7 @@ class MediaControllerAudioController(
                         serviceConfiguration = PlaybackCommandPayloads
                             .readActiveConfiguration(connectedController.sessionExtras)
                         practice?.let(::applyPractice)
+                        sendTimelineMutationState()
                         startProgressUpdates()
                         publishState()
                     }
@@ -267,7 +286,7 @@ class MediaControllerAudioController(
                 ?: SentenceRepeatPolicy.DEFAULT_REPLAY_DELAY_MS
         )
 
-        sendPracticeTimeline(ranges)
+        sendPracticeTimeline(navigationRanges(currentPractice))
         if (!belongsToSamePractice || player.mediaItemCount != 1) {
             playbackCommandVersion += 1L
             pendingPlaybackIntent = wasPlaybackRequested
@@ -414,6 +433,34 @@ class MediaControllerAudioController(
             },
             ContextCompat.getMainExecutor(applicationContext)
         )
+    }
+
+    private fun navigationRanges(
+        currentPractice: AudioPractice
+    ): List<SentencePlaybackRange> {
+        val allowedIds = navigationSentenceIds?.toSet()
+        return currentPractice.sentences
+            .asSequence()
+            .filter { sentence ->
+                allowedIds == null || sentence.id in allowedIds
+            }
+            .map { it.toPlaybackRange() }
+            .toList()
+    }
+
+    private fun sendTimelineMutationState() {
+        val player = controller ?: return
+        val command = SessionCommand(
+            PlaybackCommands.SET_TIMELINE_MUTATION_PENDING,
+            Bundle.EMPTY
+        )
+        val arguments = Bundle().apply {
+            putBoolean(
+                PlaybackCommands.EXTRA_TIMELINE_MUTATION_PENDING,
+                timelineMutationPending
+            )
+        }
+        player.sendCustomCommand(command, arguments)
     }
 
     private fun configureActivePlayback(

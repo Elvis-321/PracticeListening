@@ -335,6 +335,7 @@ fun PracticeScreen(
             ) {
                 IntervalTypeSelector()
                 IconButton(
+                    enabled = !state.isTimelineMutationPending,
                     onClick = {
                         onAction(PracticeAction.SplitCurrentSentence)
                     }
@@ -351,6 +352,7 @@ fun PracticeScreen(
                     color = MaterialTheme.colorScheme.primary,
                     amplitudes = visibleWaveform,
                     cursorProgress = cursorProgress.takeIf { shouldShowPlaybackCursor },
+                    zoomAnchorProgress = cursorProgress,
                     windowStartMs = windowStartMs,
                     windowDurationMs = visibleWindowDurationMs,
                     timelineDurationMs = effectiveWaveformDurationMs,
@@ -393,8 +395,18 @@ fun PracticeScreen(
                     },
                     onMarkerLongPressed = { markerId ->
                         sentenceRegionContextMenu = null
-                        boundaryContextMenu = markerSelections[markerId] as?
+                        val boundary = markerSelections[markerId] as?
                             WaveformMarkerSelection.SentenceBoundary
+                        if (boundary != null) {
+                            if (state.selectedWaveformMarker == boundary) {
+                                boundaryContextMenu = boundary
+                            } else {
+                                boundaryContextMenu = null
+                                onAction(
+                                    PracticeAction.SelectWaveformMarker(boundary)
+                                )
+                            }
+                        }
                     },
                     onMarkerDragged = { _, pointerFraction ->
                         boundaryContextMenu = null
@@ -519,6 +531,7 @@ fun PracticeScreen(
         SentenceToolbar(
             displayMode = sentenceDisplayMode,
             filter = state.sentenceFilter,
+            enabled = !state.isTimelineMutationPending,
             onChangeDisplayMode = {
                 sentenceDisplayMode = sentenceDisplayMode.next()
             },
@@ -550,6 +563,7 @@ fun PracticeScreen(
                     isActive = sentence.id == state.activeSentenceId,
                     isHighlighted = sentence.isHighlighted,
                     modifier = Modifier.combinedClickable(
+                        enabled = !state.isTimelineMutationPending,
                         onClick = {
                             onAction(PracticeAction.PlaySentence(sentence.id))
                         },
@@ -560,7 +574,7 @@ fun PracticeScreen(
         }
         PlaybackControls(
             isPlaybackRequested = state.isPlaybackRequested,
-            enabled = state.isPrepared,
+            enabled = state.canPlayCurrentSentence,
             previousAndPlayEnabled = state.canPlayPrevious,
             previousEnabled = state.canNavigatePrevious,
             nextEnabled = state.canNavigateNext,
@@ -804,6 +818,7 @@ private fun ModeBadge(
 private fun SentenceToolbar(
     displayMode: SentenceDisplayMode,
     filter: SentenceFilter,
+    enabled: Boolean,
     onChangeDisplayMode: () -> Unit,
     onChangeFilter: (SentenceFilter) -> Unit,
     modifier: Modifier = Modifier
@@ -822,7 +837,10 @@ private fun SentenceToolbar(
             style = MaterialTheme.typography.titleMedium
         )
         Row {
-            IconButton(onClick = onChangeDisplayMode) {
+            IconButton(
+                enabled = enabled,
+                onClick = onChangeDisplayMode
+            ) {
                 Icon(
                     imageVector = when (displayMode) {
                         SentenceDisplayMode.All -> Icons.Default.Visibility
@@ -839,7 +857,10 @@ private fun SentenceToolbar(
                 )
             }
             Box {
-                IconButton(onClick = { filterMenuExpanded = true }) {
+                IconButton(
+                    enabled = enabled,
+                    onClick = { filterMenuExpanded = true }
+                ) {
                     Icon(
                         imageVector = Icons.Default.FilterList,
                         contentDescription = "Filtrar oraciones: ${filter.label}",

@@ -1,9 +1,9 @@
 <libraries>
   <library
       name=":@@:core:waveform::debug"
-      jars="/home/elvis/.gradle/caches/9.4.1/transforms/972d73d43d1c1445d746204b427e0cee/transformed/out/jars/classes.jar:/home/elvis/.gradle/caches/9.4.1/transforms/972d73d43d1c1445d746204b427e0cee/transformed/out/jars/libs/R.jar"
+      jars="/home/elvis/.gradle/caches/9.4.1/transforms/6fc84d204dc982f7474db4ffc80935a2/transformed/out/jars/classes.jar:/home/elvis/.gradle/caches/9.4.1/transforms/6fc84d204dc982f7474db4ffc80935a2/transformed/out/jars/libs/R.jar"
       resolved="PracticeListening.core:waveform:unspecified"
-      folder="/home/elvis/.gradle/caches/9.4.1/transforms/972d73d43d1c1445d746204b427e0cee/transformed/out"
+      folder="/home/elvis/.gradle/caches/9.4.1/transforms/6fc84d204dc982f7474db4ffc80935a2/transformed/out"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"

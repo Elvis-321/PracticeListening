@@ -26,11 +26,18 @@ data class PracticeUiState(
     val waveformWindowStartMs: Long = 0L,
     val selectedWaveformMarker: WaveformMarkerSelection? = null,
     val isDraggingWaveformMarker: Boolean = false,
+    val isTimelineMutationPending: Boolean = false,
     val errorMessage: String? = null,
     val userMessage: String? = null
 ) {
     val visibleSentences: List<Sentence>
         get() = sentenceFilter.apply(sentences)
+
+    val canPlayCurrentSentence: Boolean
+        get() = isPrepared &&
+            !isTimelineMutationPending &&
+            activeSentenceId != null &&
+            visibleSentences.any { it.id == activeSentenceId }
 }
 
 enum class PracticeMode {

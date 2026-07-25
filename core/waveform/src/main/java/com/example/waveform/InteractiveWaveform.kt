@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Dp
@@ -72,6 +73,7 @@ fun InteractiveWaveform(
     color: Color,
     amplitudes: List<Float> = emptyList(),
     cursorProgress: Float? = null,
+    zoomAnchorProgress: Float? = cursorProgress,
     windowStartMs: Long = 0L,
     windowDurationMs: Long = 10_000L,
     timelineDurationMs: Long = windowDurationMs,
@@ -97,7 +99,7 @@ fun InteractiveWaveform(
     val visibleAmplitudes = amplitudes
     val textMeasurer = rememberTextMeasurer()
     val currentWindowDuration = rememberUpdatedState(windowDurationMs)
-    val currentCursorProgress = rememberUpdatedState(cursorProgress)
+    val currentZoomAnchorProgress = rememberUpdatedState(zoomAnchorProgress)
     val currentOnZoomChange = rememberUpdatedState(onZoomChange)
     val currentOnPan = rememberUpdatedState(onPan)
     val currentMarkers = rememberUpdatedState(interactiveMarkers)
@@ -136,21 +138,14 @@ fun InteractiveWaveform(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val hitRadiusPx = MARKER_HIT_RADIUS_DP.dp.toPx()
                         val markersAtGestureStart = currentMarkers.value
-                        val markerCandidates = markersAtGestureStart
-                            .filter { marker ->
-                                marker.progress in 0f..1f &&
-                                    (
-                                        marker.type == WaveformMarkerType.Cursor ||
-                                            down.position.y <=
-                                            INTERVAL_SELECTION_HEIGHT_DP.dp.toPx()
-                                    ) &&
-                                    abs(
-                                        down.position.x - size.width * marker.progress
-                                    ) <= hitRadiusPx
-                            }
-                            .sortedBy { marker ->
-                                abs(down.position.x - size.width * marker.progress)
-                            }
+                        val markerCandidates = WaveformGesturePolicy.markerCandidates(
+                            markers = markersAtGestureStart,
+                            pointerX = down.position.x,
+                            pointerY = down.position.y,
+                            canvasWidth = size.width.toFloat(),
+                            horizontalHitRadius = hitRadiusPx,
+                            activationHeight = INTERVAL_SELECTION_HEIGHT_DP.dp.toPx()
+                        )
                         val selectedCandidateIndex = markerCandidates.indexOfFirst {
                             it.isSelected
                         }
@@ -181,8 +176,15 @@ fun InteractiveWaveform(
                         val markerToSelect = markerCandidates
                             .getOrNull(selectedCandidateIndex)
                             ?: markerCandidates.firstOrNull()
-                        markerToSelect?.let { marker ->
-                            currentOnMarkerSelected.value(marker.id)
+                        val activateMarkerFromTap: () -> Unit = {
+                            WaveformGesturePolicy.markerToActivateOnTap(
+                                candidates = markerCandidates,
+                                selectedCandidateIndex = selectedCandidateIndex,
+                                isInsideSelectedTriangle =
+                                    isInsideSelectedTriangleTouchArea
+                            )?.let { marker ->
+                                currentOnMarkerSelected.value(marker.id)
+                            }
                         }
                         val touchedRegion = if (markerToSelect == null) {
                             WaveformRegionHitTest.regionAt(
@@ -196,9 +198,13 @@ fun InteractiveWaveform(
                         }
 
                         var pendingEvent: androidx.compose.ui.input.pointer.PointerEvent? = null
-                        val longPressMarker = draggedMarker?.takeIf { marker ->
-                            marker.type == WaveformMarkerType.Boundary
-                        }
+                        val longPressMarker = draggedMarker
+                            ?.takeIf { marker ->
+                                marker.type == WaveformMarkerType.Boundary
+                            }
+                            ?: markerCandidates.firstOrNull { marker ->
+                                marker.type == WaveformMarkerType.Boundary
+                            }
                         if (longPressMarker != null) {
                             val interruption = withTimeoutOrNull(
                                 viewConfiguration.longPressTimeoutMillis
@@ -229,6 +235,7 @@ fun InteractiveWaveform(
                                 return@awaitEachGesture
                             }
                             if (interruption == LongPressInterruption.Released) {
+                                activateMarkerFromTap()
                                 return@awaitEachGesture
                             }
                         }
@@ -293,23 +300,19 @@ fun InteractiveWaveform(
                                     currentOnMarkerDragFinished.value(marker.id)
                                 }
                                 if (
-                                    !markerWasDragged &&
-                                    !isInsideSelectedTriangleTouchArea &&
-                                    selectedCandidateIndex >= 0 &&
-                                    markerCandidates.size > 1
-                                ) {
-                                    val nextMarker = markerCandidates[
-                                        (selectedCandidateIndex + 1) % markerCandidates.size
-                                    ]
-                                    currentOnMarkerSelected.value(nextMarker.id)
-                                }
-                                if (
-                                    markerToSelect == null &&
                                     !regionTapCancelled &&
-                                    !markerWasDragged
+                                    !markerWasDragged &&
+                                    !zoomStarted
                                 ) {
-                                    touchedRegion?.let { region ->
-                                        currentOnRegionSelected.value(region.id)
+                                    if (
+                                        markerToSelect != null &&
+                                        !isInsideSelectedTriangleTouchArea
+                                    ) {
+                                        activateMarkerFromTap()
+                                    } else if (markerToSelect == null) {
+                                        touchedRegion?.let { region ->
+                                            currentOnRegionSelected.value(region.id)
+                                        }
                                     }
                                 }
                                 break
@@ -347,7 +350,7 @@ fun InteractiveWaveform(
                                     val maximumPointerX = zoomPointers.maxOf {
                                         it.position.x
                                     }
-                                    val cursorX = currentCursorProgress.value?.let {
+                                    val cursorX = currentZoomAnchorProgress.value?.let {
                                         size.width * it
                                     }
                                     val cursorIsBetweenPointers = cursorX != null &&
@@ -355,7 +358,7 @@ fun InteractiveWaveform(
                                     val anchorProgress = if (cursorIsBetweenPointers) {
                                         stationaryPointer.position.x / size.width
                                     } else {
-                                        currentCursorProgress.value
+                                        currentZoomAnchorProgress.value
                                             ?: stationaryPointer.position.x / size.width
                                     }
                                     val amplifiedZoom = zoom.toDouble()
@@ -373,7 +376,7 @@ fun InteractiveWaveform(
                                             windowDurationMs = newWindowDuration,
                                             anchorProgress = anchorProgress,
                                             centerOnCursor = !cursorIsBetweenPointers &&
-                                                currentCursorProgress.value != null
+                                                currentZoomAnchorProgress.value != null
                                         )
                                     )
                                 }
@@ -501,13 +504,19 @@ fun InteractiveWaveform(
 
             cursorProgress?.takeIf { it in 0f..1f }?.let { progress ->
                 val cursorX = size.width * progress
-                drawLine(
-                    color = color,
-                    start = androidx.compose.ui.geometry.Offset(cursorX, 0f),
-                    end = androidx.compose.ui.geometry.Offset(cursorX, size.height),
-                    strokeWidth = 4f,
-                    cap = StrokeCap.Round
-                )
+                val overlapsInterval = intervalMarkers.any { intervalProgress ->
+                    abs(size.width * intervalProgress.coerceIn(0f, 1f) - cursorX) <=
+                        CURSOR_INTERVAL_OVERLAP_TOLERANCE_DP.dp.toPx()
+                }
+                if (!overlapsInterval) {
+                    drawLine(
+                        color = color,
+                        start = androidx.compose.ui.geometry.Offset(cursorX, 0f),
+                        end = androidx.compose.ui.geometry.Offset(cursorX, size.height),
+                        strokeWidth = 4f,
+                        cap = StrokeCap.Round
+                    )
+                }
             }
 
             interactiveMarkers.firstOrNull { it.isSelected }?.let { marker ->
@@ -525,15 +534,24 @@ fun InteractiveWaveform(
                 val triangleRight = (
                     triangleLeft + halfTriangleWidth * 2
                 ).coerceAtMost(size.width)
-                drawPath(
-                    path = Path().apply {
-                        moveTo(triangleLeft, 1.dp.toPx())
-                        lineTo(triangleRight, 1.dp.toPx())
-                        lineTo(markerX, triangleHeight)
-                        close()
-                    },
-                    color = markerBaseColor
-                )
+                val trianglePath = Path().apply {
+                    moveTo(triangleLeft, 1.dp.toPx())
+                    lineTo(triangleRight, 1.dp.toPx())
+                    lineTo(markerX, triangleHeight)
+                    close()
+                }
+                if (marker.type == WaveformMarkerType.Cursor) {
+                    drawPath(
+                        path = trianglePath,
+                        color = markerBaseColor,
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                } else {
+                    drawPath(
+                        path = trianglePath,
+                        color = markerBaseColor
+                    )
+                }
             }
         }
     }
@@ -644,6 +662,7 @@ private const val TRIANGLE_TOUCH_WIDTH_DP = 33
 private const val TRIANGLE_TOUCH_HEIGHT_DP = 30
 private const val INTERVAL_SELECTION_HEIGHT_DP = 30
 private const val DRAG_DEAD_ZONE_DP = 1.5f
+private const val CURSOR_INTERVAL_OVERLAP_TOLERANCE_DP = 1.5f
 private const val RULER_MINOR_DIVISIONS = 5L
 private const val MAX_RULER_TICKS = 200
 

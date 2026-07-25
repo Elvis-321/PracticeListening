@@ -8,6 +8,8 @@ object PlaybackCommands {
     const val SET_ACTIVE_PLAYBACK_RANGE =
         "com.example.practicelistening.SET_ACTIVE_PLAYBACK_RANGE"
     const val SET_SENTENCE_REPEAT = "com.example.practicelistening.SET_SENTENCE_REPEAT"
+    const val SET_TIMELINE_MUTATION_PENDING =
+        "com.example.practicelistening.SET_TIMELINE_MUTATION_PENDING"
 
     const val EXTRA_SENTENCE_IDS = "sentence_ids"
     const val EXTRA_SENTENCE_STARTS_MS = "sentence_starts_ms"
@@ -17,4 +19,5 @@ object PlaybackCommands {
     const val EXTRA_RANGE_END_MS = "range_end_ms"
     const val EXTRA_REPEAT_ENABLED = "repeat_enabled"
     const val EXTRA_REPEAT_DELAY_MS = "repeat_delay_ms"
+    const val EXTRA_TIMELINE_MUTATION_PENDING = "timeline_mutation_pending"
 }

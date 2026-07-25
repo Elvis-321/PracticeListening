@@ -19,8 +19,7 @@ data class AudioPlayerState(
 data class AudioSentence(
     val id: Long,
     val startTimeMs: Long,
-    val endTimeMs: Long,
-    val text: String
+    val endTimeMs: Long
 )
 
 data class AudioPractice(
@@ -35,6 +34,8 @@ interface AudioPlayerController {
     val state: StateFlow<AudioPlayerState>
 
     fun setPractice(practice: AudioPractice)
+    fun setNavigationSentenceIds(sentenceIds: List<Long>)
+    fun setTimelineMutationPending(pending: Boolean)
     fun pause()
     fun seekTo(positionMs: Long, playWhenReady: Boolean = false)
     fun playRange(

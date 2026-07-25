@@ -50,6 +50,7 @@ class PracticeViewModel(
     private var markerDragWasClamped = false
     private var waveformRegionSelectionId: Long? = null
     private var isWaveformViewportManuallyPositioned = false
+    private var playAfterTimelineMutation = false
 
     init {
         observePlayer()
@@ -61,10 +62,12 @@ class PracticeViewModel(
         selectedContentId = content.id
 
         if (contentChanged) {
+            audioPlayer.setTimelineMutationPending(false)
             focusedSentenceId = null
             waveformRegionSelectionId = null
             cursorBoundaryTimeMs = null
             pendingPlaybackReset = null
+            playAfterTimelineMutation = false
             isUserSeeking = false
             resumeAfterUserSeek = false
             isWaveformViewportManuallyPositioned = false
@@ -136,9 +139,32 @@ class PracticeViewModel(
                     return@collectLatest
                 }
                 persistedSentences = practice.sentences
+                val stateBeforeUpdate = _uiState.value
+                val activeSentenceBeforeUpdate = practice.sentences.firstOrNull {
+                    it.id == stateBeforeUpdate.activeSentenceId
+                }
+                val filteredFallbackSentence = activeSentenceBeforeUpdate
+                    ?.takeIf {
+                        stateBeforeUpdate.selectedWaveformMarker !is
+                            WaveformMarkerSelection.SentenceBoundary &&
+                            !stateBeforeUpdate.sentenceFilter.includes(it)
+                    }
+                    ?.let { currentSentence ->
+                        stateBeforeUpdate.sentenceFilter.firstMatchAfter(
+                            practice.sentences,
+                            currentSentence
+                        ) ?: stateBeforeUpdate.sentenceFilter
+                            .apply(practice.sentences)
+                            .firstOrNull()
+                    }
                 val playbackResetTarget = pendingPlaybackReset
                 val playbackResetSentence = playbackResetTarget
                     ?.resolve(practice.sentences)
+                audioPlayer.setNavigationSentenceIds(
+                    _uiState.value.sentenceFilter
+                        .apply(practice.sentences)
+                        .map { it.id }
+                )
                 audioPlayer.setPractice(
                     AudioPractice(
                         contentId = practice.content.id,
@@ -149,8 +175,7 @@ class PracticeViewModel(
                             AudioSentence(
                                 id = sentence.id,
                                 startTimeMs = sentence.startTimeMs,
-                                endTimeMs = sentence.endTimeMs,
-                                text = sentence.originalText
+                                endTimeMs = sentence.endTimeMs
                             )
                         }
                     )
@@ -181,6 +206,13 @@ class PracticeViewModel(
                         sentence = playbackResetSentence,
                         target = playbackResetTarget
                     )
+                } else if (
+                    playbackResetTarget == null &&
+                    !_uiState.value.isTimelineMutationPending
+                ) {
+                    filteredFallbackSentence?.let {
+                        moveToSentenceById(it.id, shouldPlay = false)
+                    }
                 }
             }
         }
@@ -207,15 +239,23 @@ class PracticeViewModel(
                     playerState.activeSentenceId?.let { focusedSentenceId = it }
                 }
                 _uiState.update { currentState ->
-                    val position = if (isUserSeeking) {
-                        currentState.currentPositionMs
-                    } else {
-                        playerState.currentPositionMs
+                    val selectedBoundaryTime = (
+                        currentState.selectedWaveformMarker as?
+                            WaveformMarkerSelection.SentenceBoundary
+                        )?.let { boundary ->
+                        currentState.sentences
+                            .firstOrNull { it.id == boundary.leftSentenceId }
+                            ?.endTimeMs
                     }
-                    val waveformPosition = if (isUserSeeking) {
-                        currentState.waveformCursorPositionMs
-                    } else {
-                        playerState.waveformPositionMs
+                    val position = when {
+                        isUserSeeking -> currentState.currentPositionMs
+                        selectedBoundaryTime != null -> selectedBoundaryTime
+                        else -> playerState.currentPositionMs
+                    }
+                    val waveformPosition = when {
+                        isUserSeeking -> currentState.waveformCursorPositionMs
+                        selectedBoundaryTime != null -> selectedBoundaryTime
+                        else -> playerState.waveformPositionMs
                     }
                     val windowStart = if (isWaveformViewportManuallyPositioned) {
                         WaveformViewport.clampStart(
@@ -260,7 +300,11 @@ class PracticeViewModel(
 
     private fun togglePlayback() {
         val state = _uiState.value
-        if (!state.isPrepared) return
+        if (state.isTimelineMutationPending) {
+            playAfterTimelineMutation = !playAfterTimelineMutation
+            return
+        }
+        if (!state.canPlayCurrentSentence) return
 
         val selectedBoundary = state.selectedWaveformMarker as?
             WaveformMarkerSelection.SentenceBoundary
@@ -313,8 +357,9 @@ class PracticeViewModel(
 
     private fun changeSentenceFilter(filter: SentenceFilter) {
         val state = _uiState.value
-        if (state.sentenceFilter == filter) return
+        if (state.sentenceFilter == filter || state.isTimelineMutationPending) return
 
+        val filteredSentences = filter.apply(state.sentences)
         val currentSentence = state.sentences.firstOrNull {
             it.id == state.activeSentenceId
         } ?: SentenceTimeline.sentenceAt(
@@ -323,10 +368,36 @@ class PracticeViewModel(
         )
         val nextVisibleSentence = currentSentence
             ?.takeUnless(filter::includes)
-            ?.let { filter.firstMatchAfter(state.sentences, it) }
+            ?.let {
+                filter.firstMatchAfter(state.sentences, it)
+                    ?: filteredSentences.firstOrNull()
+            }
 
+        if (filteredSentences.isEmpty()) {
+            pausePlayback()
+            focusedSentenceId = null
+            waveformRegionSelectionId = null
+            cursorBoundaryTimeMs = null
+        }
+        audioPlayer.setNavigationSentenceIds(
+            filteredSentences.map { it.id }
+        )
         _uiState.update {
-            deriveState(it.copy(sentenceFilter = filter))
+            deriveState(
+                it.copy(
+                    sentenceFilter = filter,
+                    activeSentenceId = if (filteredSentences.isEmpty()) {
+                        null
+                    } else {
+                        it.activeSentenceId
+                    },
+                    selectedWaveformMarker = if (filteredSentences.isEmpty()) {
+                        WaveformMarkerSelection.PlaybackCursor
+                    } else {
+                        it.selectedWaveformMarker
+                    }
+                )
+            )
         }
         nextVisibleSentence?.let {
             moveToSentenceById(it.id, shouldPlay = false)
@@ -335,7 +406,7 @@ class PracticeViewModel(
 
     private fun playPreviousSentence() {
         val state = _uiState.value
-        if (!state.isPrepared) return
+        if (!state.isPrepared || state.isTimelineMutationPending) return
         val target = SentenceTimeline.previousPlaybackTarget(
             visibleSentences = state.visibleSentences,
             activeSentenceId = state.activeSentenceId,
@@ -346,7 +417,7 @@ class PracticeViewModel(
 
     private fun playNextSentence() {
         val state = _uiState.value
-        if (!state.isPrepared) return
+        if (!state.isPrepared || state.isTimelineMutationPending) return
         val target = SentenceTimeline.nextPlaybackTarget(
             visibleSentences = state.visibleSentences,
             activeSentenceId = state.activeSentenceId,
@@ -371,7 +442,7 @@ class PracticeViewModel(
         targetTime: (List<Sentence>, Long) -> Long?
     ) {
         val state = _uiState.value
-        if (!state.isPrepared) return
+        if (!state.isPrepared || state.isTimelineMutationPending) return
         val target = targetTime(
             state.visibleSentences,
             effectiveCursorPosition(state)
@@ -403,6 +474,7 @@ class PracticeViewModel(
     }
 
     private fun playSentence(sentenceId: Long) {
+        if (_uiState.value.isTimelineMutationPending) return
         val index = _uiState.value.sentences.indexOfFirst { it.id == sentenceId }
         playSentenceAt(index)
     }
@@ -501,6 +573,7 @@ class PracticeViewModel(
         action: PracticeAction.DeleteSentenceBoundary
     ) {
         val state = _uiState.value
+        if (state.isTimelineMutationPending) return
         val leftSentence = state.sentences.firstOrNull {
             it.id == action.leftSentenceId
         } ?: return
@@ -515,10 +588,12 @@ class PracticeViewModel(
             removedRightSentenceId = rightSentence.id,
             mergedEndTimeMs = rightSentence.endTimeMs
         )
+        audioPlayer.setTimelineMutationPending(true)
         _uiState.update {
             it.copy(
                 selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
-                isDraggingWaveformMarker = false
+                isDraggingWaveformMarker = false,
+                isTimelineMutationPending = true
             )
         }
         viewModelScope.launch {
@@ -528,8 +603,13 @@ class PracticeViewModel(
             )
             if (!merged) {
                 pendingPlaybackReset = null
+                playAfterTimelineMutation = false
+                audioPlayer.setTimelineMutationPending(false)
                 _uiState.update {
-                    it.copy(userMessage = "No se pudo eliminar el intervalo")
+                    it.copy(
+                        isTimelineMutationPending = false,
+                        userMessage = "No se pudo eliminar el intervalo"
+                    )
                 }
             }
         }
@@ -593,8 +673,11 @@ class PracticeViewModel(
         target: PlaybackResetTarget
     ) {
         val index = _uiState.value.sentences.indexOfFirst { it.id == sentence.id }
-        val selectedMarker = when (target) {
-            is PlaybackResetTarget.MovedRightSentence -> {
+        val shouldPlay = playAfterTimelineMutation
+        playAfterTimelineMutation = false
+        val selectedMarker = when {
+            shouldPlay -> WaveformMarkerSelection.PlaybackCursor
+            target is PlaybackResetTarget.MovedRightSentence -> {
                 WaveformMarkerSelection.SentenceBoundary(
                     leftSentenceId = target.leftSentenceId,
                     rightSentenceId = target.rightSentenceId
@@ -602,9 +685,11 @@ class PracticeViewModel(
             }
             else -> WaveformMarkerSelection.PlaybackCursor
         }
+        audioPlayer.setTimelineMutationPending(false)
+        _uiState.update { it.copy(isTimelineMutationPending = false) }
         moveToSentence(
             index = index,
-            shouldPlay = false,
+            shouldPlay = shouldPlay,
             selectedMarker = selectedMarker
         )
     }
@@ -651,6 +736,7 @@ class PracticeViewModel(
     private fun splitCurrentSentence() {
         val contentId = selectedContentId ?: return
         val state = _uiState.value
+        if (state.isTimelineMutationPending) return
         val splitTimeMs = state.currentPositionMs
         val sentence = state.sentences.firstOrNull {
             splitTimeMs > it.startTimeMs && splitTimeMs < it.endTimeMs
@@ -674,6 +760,7 @@ class PracticeViewModel(
             splitTimeMs = splitTimeMs,
             originalEndTimeMs = sentence.endTimeMs
         )
+        audioPlayer.setTimelineMutationPending(true)
         waveformRegionSelectionId = null
         focusedSentenceId = sentence.id
         cursorBoundaryTimeMs = null
@@ -681,7 +768,8 @@ class PracticeViewModel(
             deriveState(
                 it.copy(
                     selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
-                    isDraggingWaveformMarker = false
+                    isDraggingWaveformMarker = false,
+                    isTimelineMutationPending = true
                 )
             )
         }
@@ -689,6 +777,9 @@ class PracticeViewModel(
             val split = repository.splitSentence(contentId, splitTimeMs)
             if (!split) {
                 pendingPlaybackReset = null
+                playAfterTimelineMutation = false
+                audioPlayer.setTimelineMutationPending(false)
+                _uiState.update { it.copy(isTimelineMutationPending = false) }
                 showMinimumIntervalDistanceMessage()
             }
         }
@@ -754,16 +845,43 @@ class PracticeViewModel(
     }
 
     private fun selectWaveformMarker(marker: WaveformMarkerSelection) {
-        val validMarker = validateMarkerSelection(marker, _uiState.value.sentences) ?: return
+        val state = _uiState.value
+        if (state.isTimelineMutationPending) return
+        val validMarker = validateMarkerSelection(marker, state.sentences) ?: return
         stopMarkerAutoScroll()
         markerDragWasClamped = false
         waveformRegionSelectionId = null
         if (validMarker is WaveformMarkerSelection.SentenceBoundary) {
+            val boundaryTimeMs = state.sentences
+                .firstOrNull { it.id == validMarker.leftSentenceId }
+                ?.endTimeMs
+                ?: return
             isUserSeeking = false
             resumeAfterUserSeek = false
             focusedSentenceId = validMarker.rightSentenceId
-            cursorBoundaryTimeMs = null
+            cursorBoundaryTimeMs = boundaryTimeMs
             pausePlayback()
+            _uiState.update { currentState ->
+                deriveState(
+                    currentState.copy(
+                        currentPositionMs = boundaryTimeMs,
+                        waveformCursorPositionMs = boundaryTimeMs,
+                        activeSentenceId = validMarker.rightSentenceId,
+                        isPlaying = false,
+                        isPlaybackRequested = false,
+                        selectedWaveformMarker = validMarker,
+                        isDraggingWaveformMarker = false,
+                        waveformWindowStartMs = WaveformViewport.keepPositionVisible(
+                            positionMs = boundaryTimeMs,
+                            currentStartMs = currentState.waveformWindowStartMs,
+                            windowDurationMs = currentState.waveformWindowMs,
+                            mediaDurationMs = currentState.durationMs
+                        )
+                    )
+                )
+            }
+            audioPlayer.seekTo(boundaryTimeMs, playWhenReady = false)
+            return
         }
         _uiState.update {
             deriveState(
@@ -776,6 +894,7 @@ class PracticeViewModel(
     }
 
     private fun dragWaveformMarker(pointerFraction: Float) {
+        if (_uiState.value.isTimelineMutationPending) return
         val marker = _uiState.value.selectedWaveformMarker ?: return
         markerPointerFraction = pointerFraction
         if (!_uiState.value.isDraggingWaveformMarker) {
@@ -806,6 +925,7 @@ class PracticeViewModel(
         when (marker) {
             WaveformMarkerSelection.PlaybackCursor -> previewSeek(timeMs)
             is WaveformMarkerSelection.SentenceBoundary -> {
+                cursorBoundaryTimeMs = timeMs
                 _uiState.update { currentState ->
                     val previewSentences = currentState.sentences.map { sentence ->
                         when (sentence.id) {
@@ -817,6 +937,9 @@ class PracticeViewModel(
                     deriveState(
                         currentState.copy(
                             sentences = previewSentences,
+                            currentPositionMs = timeMs,
+                            waveformCursorPositionMs = timeMs,
+                            activeSentenceId = marker.rightSentenceId,
                             isDraggingWaveformMarker = true
                         )
                     )
@@ -858,7 +981,13 @@ class PracticeViewModel(
                     rightSentenceId = marker.rightSentenceId,
                     boundaryTimeMs = boundaryTimeMs
                 )
-                _uiState.update { it.copy(isDraggingWaveformMarker = false) }
+                audioPlayer.setTimelineMutationPending(true)
+                _uiState.update {
+                    it.copy(
+                        isDraggingWaveformMarker = false,
+                        isTimelineMutationPending = true
+                    )
+                }
                 viewModelScope.launch {
                     val updated = runCatching {
                         repository.moveSentenceBoundary(
@@ -869,8 +998,15 @@ class PracticeViewModel(
                     }.getOrDefault(false)
                     if (!updated) {
                         pendingPlaybackReset = null
+                        playAfterTimelineMutation = false
+                        audioPlayer.setTimelineMutationPending(false)
                         _uiState.update {
-                            deriveState(it.copy(sentences = persistedSentences))
+                            deriveState(
+                                it.copy(
+                                    sentences = persistedSentences,
+                                    isTimelineMutationPending = false
+                                )
+                            )
                         }
                     }
                 }
@@ -1015,11 +1151,14 @@ class PracticeViewModel(
     }
 
     private fun deriveState(state: PracticeUiState): PracticeUiState {
-        val activeId = focusedSentenceId?.takeIf { focusedId ->
+        val visibleSentences = state.visibleSentences
+        val candidateActiveId = focusedSentenceId?.takeIf { focusedId ->
             state.sentences.any { it.id == focusedId }
         } ?: SentenceTimeline.sentenceAt(state.sentences, state.currentPositionMs)?.id
+        val activeId = candidateActiveId?.takeIf { candidateId ->
+            visibleSentences.any { it.id == candidateId }
+        }
         val effectivePosition = effectiveCursorPosition(state)
-        val visibleSentences = state.visibleSentences
         val previousPlaybackTarget = SentenceTimeline.previousPlaybackTarget(
             visibleSentences = visibleSentences,
             activeSentenceId = activeId,
@@ -1033,18 +1172,23 @@ class PracticeViewModel(
         return state.copy(
             activeSentenceId = activeId,
             canNavigatePrevious = state.isPrepared &&
+                !state.isTimelineMutationPending &&
                 SentenceTimeline.previousBoundaryTime(
                     visibleSentences,
                     effectivePosition
                 ) != null,
             canNavigateNext = state.isPrepared &&
+                !state.isTimelineMutationPending &&
                 SentenceTimeline.nextBoundaryTime(
                     visibleSentences,
                     effectivePosition
                 ) != null,
             canPlayPrevious = state.isPrepared &&
+                !state.isTimelineMutationPending &&
                 previousPlaybackTarget != null,
-            canPlayNext = state.isPrepared && nextPlaybackTarget != null
+            canPlayNext = state.isPrepared &&
+                !state.isTimelineMutationPending &&
+                nextPlaybackTarget != null
         )
     }
 
@@ -1080,6 +1224,8 @@ class PracticeViewModel(
         waveformRegionSelectionId = null
         cursorBoundaryTimeMs = null
         pendingPlaybackReset = null
+        playAfterTimelineMutation = false
+        audioPlayer.setTimelineMutationPending(false)
         markerDragWasClamped = false
         persistedSentences = emptyList()
         isWaveformViewportManuallyPositioned = false

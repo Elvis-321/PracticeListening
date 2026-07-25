@@ -58,6 +58,24 @@ class SentenceFilterTest {
         assertEquals(true, SentenceFilter.All.includes(sentences[0]))
     }
 
+    @Test
+    fun currentSentenceCanOnlyPlayWhenItRemainsVisible() {
+        val visibleState = PracticeUiState(
+            sentences = sentences,
+            sentenceFilter = SentenceFilter.Highlighted,
+            activeSentenceId = 2L,
+            isPrepared = true
+        )
+        val hiddenState = visibleState.copy(activeSentenceId = 1L)
+        val emptyState = visibleState.copy(
+            sentences = sentences.map { it.copy(isHighlighted = false) }
+        )
+
+        assertEquals(true, visibleState.canPlayCurrentSentence)
+        assertEquals(false, hiddenState.canPlayCurrentSentence)
+        assertEquals(false, emptyState.canPlayCurrentSentence)
+    }
+
     private fun sentence(id: Long, highlighted: Boolean) = Sentence(
         id = id,
         contentId = 1L,
