@@ -38,6 +38,53 @@ class WaveformPlaybackClockTest {
                 isPlaybackRequested = true
             )
         )
+
+        nowMs = 48L
+        assertEquals(
+            1_001L,
+            clock.update(
+                actualPositionMs = 1_001L,
+                sentenceId = 1L,
+                sentenceEndMs = 5_000L,
+                isPlaying = true,
+                isPlaybackRequested = true
+            )
+        )
+    }
+
+    @Test
+    fun cursorAtMediaStart_waitsForRealPlayerProgress() {
+        var nowMs = 0L
+        val clock = WaveformPlaybackClock { nowMs }
+        clock.reset(
+            positionMs = 0L,
+            sentenceId = 1L,
+            sentenceEndMs = 100L,
+            holdUntilPlaying = true
+        )
+
+        nowMs = 16L
+        assertEquals(
+            0L,
+            clock.update(
+                actualPositionMs = 0L,
+                sentenceId = 1L,
+                sentenceEndMs = 100L,
+                isPlaying = true,
+                isPlaybackRequested = true
+            )
+        )
+        nowMs = 32L
+        assertEquals(
+            1L,
+            clock.update(
+                actualPositionMs = 1L,
+                sentenceId = 1L,
+                sentenceEndMs = 100L,
+                isPlaying = true,
+                isPlaybackRequested = true
+            )
+        )
     }
 
     @Test
@@ -108,5 +155,33 @@ class WaveformPlaybackClockTest {
         )
 
         assertEquals(3_000L, position)
+    }
+
+    @Test
+    fun completedShortSentence_resetsVisualPositionToStart() {
+        listOf(100L, 200L).forEach { durationMs ->
+            var nowMs = 0L
+            val clock = WaveformPlaybackClock { nowMs }
+            clock.reset(0L, 1L, durationMs, holdUntilPlaying = false)
+
+            nowMs = durationMs
+            clock.update(
+                actualPositionMs = durationMs,
+                sentenceId = 1L,
+                sentenceEndMs = durationMs,
+                isPlaying = true,
+                isPlaybackRequested = true
+            )
+            nowMs += 16L
+            val resetPosition = clock.update(
+                actualPositionMs = 0L,
+                sentenceId = 1L,
+                sentenceEndMs = durationMs,
+                isPlaying = false,
+                isPlaybackRequested = false
+            )
+
+            assertEquals(0L, resetPosition)
+        }
     }
 }

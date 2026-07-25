@@ -27,19 +27,20 @@ object SentenceTimeline {
     fun previousPlaybackTargetIndex(
         pivotIndex: Int,
         currentSentence: Sentence,
-        effectivePositionMs: Long,
-        restartThresholdMs: Long
+        effectivePositionMs: Long
     ): Int {
         val elapsedMs = (effectivePositionMs - currentSentence.startTimeMs)
             .coerceAtLeast(0L)
+        val restartThresholdMs = SentenceTimingPolicy.previousRestartThresholdMs(
+            currentSentence.endTimeMs - currentSentence.startTimeMs
+        )
         return if (elapsedMs < restartThresholdMs) pivotIndex - 1 else pivotIndex
     }
 
     fun previousPlaybackTarget(
         visibleSentences: List<Sentence>,
         activeSentenceId: Long?,
-        effectivePositionMs: Long,
-        restartThresholdMs: Long
+        effectivePositionMs: Long
     ): Sentence? {
         val pivotIndex = visiblePivotIndex(
             visibleSentences = visibleSentences,
@@ -51,8 +52,7 @@ object SentenceTimeline {
             val targetIndex = previousPlaybackTargetIndex(
                 pivotIndex = pivotIndex,
                 currentSentence = currentSentence,
-                effectivePositionMs = effectivePositionMs,
-                restartThresholdMs = restartThresholdMs
+                effectivePositionMs = effectivePositionMs
             )
             return visibleSentences.getOrNull(targetIndex)
         }

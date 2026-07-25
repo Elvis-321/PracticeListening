@@ -73,6 +73,7 @@ import com.example.practicelistening.ui.practice.PracticeMode
 import com.example.practicelistening.ui.practice.PracticeUiState
 import com.example.practicelistening.ui.practice.SentenceFilter
 import com.example.practicelistening.ui.practice.WaveformMarkerSelection
+import com.example.practicelistening.ui.practice.formatPracticeTimestamp
 import com.example.practicelistening.ui.practice.WaveformViewport
 import com.example.practicelistening.ui.theme.AppSpacing
 import com.example.practicelistening.ui.theme.AppSemanticColors
@@ -538,7 +539,7 @@ fun PracticeScreen(
             ) { sentence ->
                 TimedSentenceItem(
                     sentence = TimedSentence(
-                        timestamp = formatTimestamp(sentence.startTimeMs),
+                        timestamp = formatPracticeTimestamp(sentence.startTimeMs),
                         original = sentence.originalText,
                         translation = sentence.translatedText,
                         startTimeMs = sentence.startTimeMs,
@@ -874,11 +875,6 @@ private fun SentenceToolbar(
             }
         }
     }
-}
-
-private fun formatTimestamp(timeMs: Long): String {
-    val totalSeconds = timeMs / 1_000
-    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
 
 private enum class SentenceDisplayMode {

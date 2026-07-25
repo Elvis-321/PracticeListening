@@ -3,6 +3,7 @@ package com.example.practicelistening.data.repository
 import com.example.practicelistening.data.local.ListeningContentDao
 import com.example.practicelistening.domain.model.ListeningContent
 import com.example.practicelistening.domain.model.Sentence
+import com.example.practicelistening.domain.timeline.SentenceTimingPolicy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 
@@ -25,20 +26,25 @@ class PracticeRepository(
     }
 
     suspend fun splitSentence(contentId: Long, splitTimeMs: Long): Boolean {
-        return dao.splitSentence(contentId, splitTimeMs)
+        return dao.splitSentence(
+            contentId = contentId,
+            splitTimeMs = splitTimeMs,
+            minimumSentenceDurationMs =
+                SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS
+        )
     }
 
     suspend fun moveSentenceBoundary(
         leftSentenceId: Long,
         rightSentenceId: Long,
-        timeMs: Long,
-        minimumSentenceDurationMs: Long
+        timeMs: Long
     ): Boolean {
         return dao.moveSentenceBoundary(
             leftSentenceId = leftSentenceId,
             rightSentenceId = rightSentenceId,
             requestedTimeMs = timeMs,
-            minimumSentenceDurationMs = minimumSentenceDurationMs
+            minimumSentenceDurationMs =
+                SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS
         )
     }
 

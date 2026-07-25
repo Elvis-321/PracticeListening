@@ -10,12 +10,12 @@ internal object SentenceRepeatPolicy {
 
     fun shouldReplay(
         repeatEnabled: Boolean,
-        currentMediaItemIndex: Int,
-        completedMediaItemIndex: Int,
+        activeSentenceId: Long?,
+        completedSentenceId: Long,
         playWhenReady: Boolean
     ): Boolean {
         return repeatEnabled &&
-            currentMediaItemIndex == completedMediaItemIndex &&
+            activeSentenceId == completedSentenceId &&
             !playWhenReady
     }
 }

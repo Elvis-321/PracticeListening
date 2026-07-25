@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.example.waveform.WaveformCoordinatesTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-07-22T22:16:54.641Z" hostname="elvis" time="0.034">
+<testsuite name="com.example.waveform.WaveformCoordinatesTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-07-25T20:57:08.244Z" hostname="elvis" time="0.056">
   <properties/>
-  <testcase name="timeForProgress_clampsOutsideValues" classname="com.example.waveform.WaveformCoordinatesTest" time="0.012"/>
+  <testcase name="timeForProgress_clampsOutsideValues" classname="com.example.waveform.WaveformCoordinatesTest" time="0.023"/>
   <testcase name="convertsTimeAndProgressWithinVisibleWindow" classname="com.example.waveform.WaveformCoordinatesTest" time="0.001"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>

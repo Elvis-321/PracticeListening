@@ -27,8 +27,7 @@ class SentenceTimelineTest {
         val target = SentenceTimeline.previousPlaybackTargetIndex(
             pivotIndex = 1,
             currentSentence = sentences[1],
-            effectivePositionMs = 1_301L,
-            restartThresholdMs = 300L
+            effectivePositionMs = 1_301L
         )
 
         assertEquals(1, target)
@@ -39,8 +38,7 @@ class SentenceTimelineTest {
         val target = SentenceTimeline.previousPlaybackTargetIndex(
             pivotIndex = 1,
             currentSentence = sentences[1],
-            effectivePositionMs = 1_299L,
-            restartThresholdMs = 300L
+            effectivePositionMs = 1_299L
         )
 
         assertEquals(0, target)
@@ -51,8 +49,7 @@ class SentenceTimelineTest {
         val target = SentenceTimeline.previousPlaybackTargetIndex(
             pivotIndex = 1,
             currentSentence = sentences[1],
-            effectivePositionMs = 1_300L,
-            restartThresholdMs = 300L
+            effectivePositionMs = 1_300L
         )
 
         assertEquals(1, target)
@@ -67,8 +64,7 @@ class SentenceTimelineTest {
             SentenceTimeline.previousPlaybackTarget(
                 visibleSentences = visibleSentences,
                 activeSentenceId = 2L,
-                effectivePositionMs = 1_500L,
-                restartThresholdMs = 300L
+                effectivePositionMs = 1_500L
             )?.id
         )
         assertEquals(
@@ -90,8 +86,7 @@ class SentenceTimelineTest {
             SentenceTimeline.previousPlaybackTarget(
                 visibleSentences = visibleSentences,
                 activeSentenceId = 3L,
-                effectivePositionMs = 2_801L,
-                restartThresholdMs = 300L
+                effectivePositionMs = 2_801L
             )?.id
         )
         assertEquals(
@@ -99,8 +94,7 @@ class SentenceTimelineTest {
             SentenceTimeline.previousPlaybackTarget(
                 visibleSentences = visibleSentences,
                 activeSentenceId = 3L,
-                effectivePositionMs = 2_799L,
-                restartThresholdMs = 300L
+                effectivePositionMs = 2_799L
             )?.id
         )
     }
@@ -111,8 +105,7 @@ class SentenceTimelineTest {
             SentenceTimeline.previousPlaybackTarget(
                 visibleSentences = emptyList(),
                 activeSentenceId = 2L,
-                effectivePositionMs = 1_500L,
-                restartThresholdMs = 300L
+                effectivePositionMs = 1_500L
             )
         )
         assertNull(
@@ -183,6 +176,52 @@ class SentenceTimelineTest {
                 leftSentenceId = 1L,
                 rightSentenceId = 2L,
                 minimumSentenceDurationMs = 500L
+            )
+        )
+    }
+
+    @Test
+    fun previousPlayback_usesHalfOfShortSentenceAsRestartThreshold() {
+        val shortSentence = sentence(
+            id = 2L,
+            start = 100L,
+            end = 300L,
+            position = 1
+        )
+
+        assertEquals(
+            0,
+            SentenceTimeline.previousPlaybackTargetIndex(
+                pivotIndex = 1,
+                currentSentence = shortSentence,
+                effectivePositionMs = 199L
+            )
+        )
+        assertEquals(
+            1,
+            SentenceTimeline.previousPlaybackTargetIndex(
+                pivotIndex = 1,
+                currentSentence = shortSentence,
+                effectivePositionMs = 200L
+            )
+        )
+    }
+
+    @Test
+    fun boundaryBounds_allowsOneHundredMillisecondSentences() {
+        val shortSentences = listOf(
+            sentence(1L, 0L, 200L, 0),
+            sentence(2L, 200L, 400L, 1)
+        )
+
+        assertEquals(
+            100L..300L,
+            SentenceTimeline.boundaryBounds(
+                sentences = shortSentences,
+                leftSentenceId = 1L,
+                rightSentenceId = 2L,
+                minimumSentenceDurationMs =
+                    SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS
             )
         )
     }

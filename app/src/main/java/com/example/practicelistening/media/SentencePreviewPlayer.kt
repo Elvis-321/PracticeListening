@@ -3,6 +3,7 @@ package com.example.practicelistening.media
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -55,11 +56,19 @@ class SentencePreviewPlayer(
         )
     ).build().apply {
         setAudioAttributes(AudioAttributes.DEFAULT, true)
+        trackSelectionParameters = trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+            .build()
     }
     private val _state = MutableStateFlow(SentencePreviewState())
     val state: StateFlow<SentencePreviewState> = _state.asStateFlow()
 
-    private val sentenceDurationMs = (sentenceEndMs - sentenceStartMs).coerceAtLeast(1L)
+    private val rangeStartMs = sentenceStartMs.coerceAtLeast(0L)
+    private val rangeEndMs = sentenceEndMs.coerceAtLeast(rangeStartMs + 1L)
+    private val rangeEndScheduler = PlaybackRangeEndScheduler(player) {
+        handleCompletion()
+    }
     private var repeatEnabled = false
     private var repeatDelayMs = SentenceRepeatPolicy.DEFAULT_REPLAY_DELAY_MS
     private var playbackRequested = false
@@ -72,9 +81,10 @@ class SentencePreviewPlayer(
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     when (playbackState) {
                         Player.STATE_READY -> {
-                            if (player.currentPosition < sentenceDurationMs) {
+                            if (player.currentPosition < rangeEndMs) {
                                 completionHandled = false
                             }
+                            ensureRangeEndScheduled()
                         }
                         Player.STATE_ENDED -> handleCompletion()
                     }
@@ -82,6 +92,7 @@ class SentencePreviewPlayer(
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    ensureRangeEndScheduled()
                     publishState()
                 }
 
@@ -100,13 +111,8 @@ class SentencePreviewPlayer(
         player.setMediaItem(
             MediaItem.Builder()
                 .setUri(mediaUri)
-                .setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder()
-                        .setStartPositionMs(sentenceStartMs)
-                        .setEndPositionMs(sentenceEndMs)
-                        .build()
-                )
-                .build()
+                .build(),
+            rangeStartMs
         )
         player.prepare()
     }
@@ -137,9 +143,11 @@ class SentencePreviewPlayer(
         player.pause()
         wsolaAudioProcessor.setSlowModeEnabled(speed == SentencePreviewSpeed.Slow)
         _state.update { it.copy(speed = speed) }
-        player.seekTo(positionMs.coerceIn(0L, sentenceDurationMs))
+        rangeEndScheduler.cancel()
+        player.seekTo(positionMs.coerceIn(rangeStartMs, rangeEndMs))
         if (shouldContinuePlaying && player.playbackState != Player.STATE_ENDED) {
             player.play()
+            ensureRangeEndScheduled()
         }
         publishState()
     }
@@ -147,6 +155,7 @@ class SentencePreviewPlayer(
     fun release() {
         playbackRequested = false
         repeatWaitJob?.cancel()
+        rangeEndScheduler.cancel()
         player.release()
         scope.cancel()
     }
@@ -156,13 +165,15 @@ class SentencePreviewPlayer(
         repeatWaitJob = null
         if (
             player.playbackState == Player.STATE_ENDED ||
-            player.currentPosition >= sentenceDurationMs
+            player.currentPosition < rangeStartMs ||
+            player.currentPosition >= rangeEndMs
         ) {
-            player.seekTo(0L)
+            player.seekTo(rangeStartMs)
             completionHandled = false
         }
         playbackRequested = true
         player.play()
+        ensureRangeEndScheduled()
         publishState()
     }
 
@@ -171,32 +182,43 @@ class SentencePreviewPlayer(
         repeatWaitJob?.cancel()
         repeatWaitJob = null
         player.pause()
+        rangeEndScheduler.cancel()
         publishState()
     }
 
     private fun handleCompletion() {
+        rangeEndScheduler.markDelivered()
         if (completionHandled) return
         completionHandled = true
-        player.seekTo(0L)
+        player.pause()
+        player.seekTo(rangeStartMs)
         if (!repeatEnabled || !playbackRequested) {
             playbackRequested = false
-            player.pause()
             publishState()
             return
         }
 
-        player.pause()
         repeatWaitJob?.cancel()
         repeatWaitJob = scope.launch {
             delay(repeatDelayMs)
             if (playbackRequested && repeatEnabled) {
                 completionHandled = false
                 player.play()
+                ensureRangeEndScheduled()
             }
             repeatWaitJob = null
             publishState()
         }
         publishState()
+    }
+
+    private fun ensureRangeEndScheduled() {
+        if (!player.isPlaying || completionHandled) return
+        if (player.currentPosition >= rangeEndMs) {
+            handleCompletion()
+            return
+        }
+        rangeEndScheduler.schedule(rangeEndMs)
     }
 
     private fun publishState() {

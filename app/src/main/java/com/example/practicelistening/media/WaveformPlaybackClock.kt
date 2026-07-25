@@ -72,16 +72,20 @@ internal class WaveformPlaybackClock(
         if (holdRequestedPosition) {
             lastActualPositionMs = boundedActual
             lastUpdateRealtimeMs = nowMs
-            if (!isPlaying) return visualPositionMs
+            if (!isPlaying || boundedActual <= visualPositionMs) {
+                return visualPositionMs
+            }
 
             holdRequestedPosition = false
-            visualPositionMs = maxOf(visualPositionMs, boundedActual)
-                .coerceAtMost(sentenceEndMs)
+            visualPositionMs = boundedActual.coerceAtMost(sentenceEndMs)
             return visualPositionMs
         }
 
-        val intentionalBackwardJump =
-            lastActualPositionMs - boundedActual > DISCONTINUITY_THRESHOLD_MS
+        val backwardDeltaMs = lastActualPositionMs - boundedActual
+        val intentionalBackwardJump = backwardDeltaMs > 0L && (
+            (!isPlaying && !isPlaybackRequested) ||
+                backwardDeltaMs > DISCONTINUITY_THRESHOLD_MS
+            )
         if (intentionalBackwardJump) {
             return reset(
                 positionMs = boundedActual,

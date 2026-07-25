@@ -29,8 +29,8 @@ class SentenceRepeatPolicyTest {
         assertTrue(
             SentenceRepeatPolicy.shouldReplay(
                 repeatEnabled = true,
-                currentMediaItemIndex = 2,
-                completedMediaItemIndex = 2,
+                activeSentenceId = 2L,
+                completedSentenceId = 2L,
                 playWhenReady = false
             )
         )
@@ -41,8 +41,8 @@ class SentenceRepeatPolicyTest {
         assertFalse(
             SentenceRepeatPolicy.shouldReplay(
                 repeatEnabled = false,
-                currentMediaItemIndex = 2,
-                completedMediaItemIndex = 2,
+                activeSentenceId = 2L,
+                completedSentenceId = 2L,
                 playWhenReady = false
             )
         )
@@ -53,8 +53,8 @@ class SentenceRepeatPolicyTest {
         assertFalse(
             SentenceRepeatPolicy.shouldReplay(
                 repeatEnabled = true,
-                currentMediaItemIndex = 3,
-                completedMediaItemIndex = 2,
+                activeSentenceId = 3L,
+                completedSentenceId = 2L,
                 playWhenReady = false
             )
         )
@@ -65,8 +65,8 @@ class SentenceRepeatPolicyTest {
         assertFalse(
             SentenceRepeatPolicy.shouldReplay(
                 repeatEnabled = true,
-                currentMediaItemIndex = 2,
-                completedMediaItemIndex = 2,
+                activeSentenceId = 2L,
+                completedSentenceId = 2L,
                 playWhenReady = true
             )
         )

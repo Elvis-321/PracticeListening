@@ -1,6 +1,7 @@
 package com.example.practicelistening.media
 
 import android.os.Bundle
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -28,12 +29,20 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this).build().apply {
-            repeatMode = Player.REPEAT_MODE_ONE
-            setPauseAtEndOfMediaItems(true)
+            repeatMode = Player.REPEAT_MODE_OFF
+            trackSelectionParameters = trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                .build()
         }
         val callback = PlaybackSessionCallback(
             player = player,
-            scope = playbackScope
+            scope = playbackScope,
+            publishActiveConfiguration = { configuration ->
+                mediaSession?.setSessionExtras(
+                    PlaybackCommandPayloads.sessionExtras(configuration)
+                )
+            }
         )
         mediaSession = MediaSession.Builder(this, player)
             .setCallback(callback)
@@ -58,14 +67,26 @@ class PlaybackService : MediaSessionService() {
     @UnstableApi
     private class PlaybackSessionCallback(
         private val player: ExoPlayer,
-        private val scope: CoroutineScope
+        private val scope: CoroutineScope,
+        private val publishActiveConfiguration: (ActivePlaybackConfiguration?) -> Unit
     ) : MediaSession.Callback {
-        private var repeatEnabled = false
-        private var repeatDelayMs = SentenceRepeatPolicy.DEFAULT_REPLAY_DELAY_MS
+        private var timeline: List<SentencePlaybackRange> = emptyList()
+        private var activeConfiguration: ActivePlaybackConfiguration? = null
         private var repeatJob: Job? = null
         private var completionHandled = false
+        private val rangeEndScheduler = PlaybackRangeEndScheduler(player) {
+            handleRangeEnd()
+        }
         private val previousCommand = SessionCommand(PlaybackCommands.PLAY_PREVIOUS, Bundle.EMPTY)
         private val nextCommand = SessionCommand(PlaybackCommands.PLAY_NEXT, Bundle.EMPTY)
+        private val timelineCommand = SessionCommand(
+            PlaybackCommands.SET_PRACTICE_TIMELINE,
+            Bundle.EMPTY
+        )
+        private val activeRangeCommand = SessionCommand(
+            PlaybackCommands.SET_ACTIVE_PLAYBACK_RANGE,
+            Bundle.EMPTY
+        )
         private val repeatCommand = SessionCommand(
             PlaybackCommands.SET_SENTENCE_REPEAT,
             Bundle.EMPTY
@@ -88,7 +109,14 @@ class PlaybackService : MediaSessionService() {
             player.addListener(
                 object : Player.Listener {
                     override fun onEvents(player: Player, events: Player.Events) {
-                        handlePlaybackCompletion()
+                        if (
+                            activeConfiguration?.range?.let {
+                                player.currentPosition < it.endTimeMs
+                            } == true
+                        ) {
+                            completionHandled = false
+                        }
+                        ensureRangeEndScheduled()
                     }
                 }
             )
@@ -102,6 +130,8 @@ class PlaybackService : MediaSessionService() {
                 .buildUpon()
                 .add(previousCommand)
                 .add(nextCommand)
+                .add(timelineCommand)
+                .add(activeRangeCommand)
                 .add(repeatCommand)
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -118,6 +148,19 @@ class PlaybackService : MediaSessionService() {
             when (customCommand.customAction) {
                 PlaybackCommands.PLAY_PREVIOUS -> playPrevious()
                 PlaybackCommands.PLAY_NEXT -> playNext()
+                PlaybackCommands.SET_PRACTICE_TIMELINE -> {
+                    setPracticeTimeline(
+                        PlaybackCommandPayloads.readTimeline(args)
+                    )
+                }
+                PlaybackCommands.SET_ACTIVE_PLAYBACK_RANGE -> {
+                    val configuration =
+                        PlaybackCommandPayloads.readActiveConfiguration(args)
+                            ?: return Futures.immediateFuture(
+                                SessionResult(SessionError.ERROR_BAD_VALUE)
+                            )
+                    setActiveConfiguration(configuration)
+                }
                 PlaybackCommands.SET_SENTENCE_REPEAT -> {
                     setSentenceRepeat(
                         enabled = args.getBoolean(PlaybackCommands.EXTRA_REPEAT_ENABLED),
@@ -135,66 +178,129 @@ class PlaybackService : MediaSessionService() {
         }
 
         private fun setSentenceRepeat(enabled: Boolean, delayMs: Long) {
-            repeatEnabled = enabled
-            repeatDelayMs = SentenceRepeatPolicy.normalizeDelay(delayMs)
-            player.setPauseAtEndOfMediaItems(true)
+            val currentConfiguration = activeConfiguration ?: return
+            activeConfiguration = currentConfiguration.copy(
+                repeatEnabled = enabled,
+                repeatDelayMs = SentenceRepeatPolicy.normalizeDelay(delayMs)
+            )
+            publishActiveConfiguration(activeConfiguration)
             if (!enabled) {
                 repeatJob?.cancel()
                 repeatJob = null
             }
         }
 
-        private fun handlePlaybackCompletion() {
-            val reachedSentenceEnd = PlaybackCompletionPolicy.shouldReturnToSentenceStart(
-                isPlaying = player.isPlaying,
-                playWhenReady = player.playWhenReady,
-                currentPositionMs = player.currentPosition,
-                durationMs = player.duration
-            )
-            if (!reachedSentenceEnd) {
-                if (player.duration > 0L && player.currentPosition < player.duration) {
-                    completionHandled = false
-                }
+        private fun setPracticeTimeline(ranges: List<SentencePlaybackRange>) {
+            timeline = SentencePlaybackTimeline.normalize(ranges)
+            val currentConfiguration = activeConfiguration
+            val updatedRange = currentConfiguration?.range?.sentenceId?.let { activeId ->
+                timeline.firstOrNull { it.sentenceId == activeId }
+            } ?: SentencePlaybackTimeline.rangeAt(timeline, player.currentPosition)
+                ?: timeline.firstOrNull()
+            if (updatedRange == null) {
+                clearActiveConfiguration()
                 return
             }
-            if (completionHandled) return
+            setActiveConfiguration(
+                ActivePlaybackConfiguration(
+                    range = updatedRange,
+                    repeatEnabled = currentConfiguration?.repeatEnabled ?: false,
+                    repeatDelayMs = currentConfiguration?.repeatDelayMs
+                        ?: SentenceRepeatPolicy.DEFAULT_REPLAY_DELAY_MS
+                )
+            )
+        }
 
+        private fun setActiveConfiguration(configuration: ActivePlaybackConfiguration) {
+            repeatJob?.cancel()
+            repeatJob = null
+            rangeEndScheduler.cancel()
+            completionHandled = false
+            activeConfiguration = configuration.copy(
+                repeatDelayMs = SentenceRepeatPolicy.normalizeDelay(
+                    configuration.repeatDelayMs
+                )
+            )
+            publishActiveConfiguration(activeConfiguration)
+            ensureRangeEndScheduled()
+        }
+
+        private fun clearActiveConfiguration() {
+            repeatJob?.cancel()
+            repeatJob = null
+            rangeEndScheduler.cancel()
+            completionHandled = false
+            activeConfiguration = null
+            publishActiveConfiguration(null)
+        }
+
+        private fun ensureRangeEndScheduled() {
+            if (!player.isPlaying || completionHandled) return
+            val configuration = activeConfiguration ?: return
+            if (player.currentPosition >= configuration.range.endTimeMs) {
+                handleRangeEnd()
+                return
+            }
+            rangeEndScheduler.schedule(configuration.range.endTimeMs)
+        }
+
+        private fun handleRangeEnd() {
+            rangeEndScheduler.markDelivered()
+            val completedConfiguration = activeConfiguration ?: return
+            if (completionHandled) return
             completionHandled = true
-            val completedMediaItemIndex = player.currentMediaItemIndex
-            player.seekTo(completedMediaItemIndex, 0L)
-            if (!repeatEnabled) return
+            player.pause()
+            player.seekTo(completedConfiguration.range.startTimeMs)
+            if (!completedConfiguration.repeatEnabled) return
 
             repeatJob?.cancel()
             repeatJob = scope.launch {
-                delay(repeatDelayMs)
-                val shouldReplay = SentenceRepeatPolicy.shouldReplay(
-                    repeatEnabled = repeatEnabled,
-                    currentMediaItemIndex = player.currentMediaItemIndex,
-                    completedMediaItemIndex = completedMediaItemIndex,
-                    playWhenReady = player.playWhenReady
-                )
-                if (shouldReplay) {
+                delay(completedConfiguration.repeatDelayMs)
+                if (SentenceRepeatPolicy.shouldReplay(
+                        repeatEnabled = completedConfiguration.repeatEnabled,
+                        activeSentenceId = activeConfiguration?.range?.sentenceId,
+                        completedSentenceId = completedConfiguration.range.sentenceId,
+                        playWhenReady = player.playWhenReady
+                    )
+                ) {
+                    completionHandled = false
                     player.play()
+                    ensureRangeEndScheduled()
                 }
                 repeatJob = null
             }
         }
 
         private fun playPrevious() {
-            val targetIndex = if (player.currentPosition > 0L) {
-                player.currentMediaItemIndex
-            } else {
-                player.currentMediaItemIndex - 1
-            }
-            if (targetIndex < 0) return
-            player.seekTo(targetIndex, 0L)
-            player.play()
+            val target = SentencePlaybackTimeline.previousPlaybackTarget(
+                ranges = timeline,
+                activeSentenceId = activeConfiguration?.range?.sentenceId,
+                positionMs = player.currentPosition
+            ) ?: return
+            playRange(target)
         }
 
         private fun playNext() {
-            val targetIndex = player.currentMediaItemIndex + 1
-            if (targetIndex >= player.mediaItemCount) return
-            player.seekTo(targetIndex, 0L)
+            val target = SentencePlaybackTimeline.nextPlaybackTarget(
+                ranges = timeline,
+                activeSentenceId = activeConfiguration?.range?.sentenceId,
+                positionMs = player.currentPosition
+            ) ?: return
+            playRange(target)
+        }
+
+        private fun playRange(range: SentencePlaybackRange) {
+            setActiveConfiguration(
+                ActivePlaybackConfiguration(
+                    range = range,
+                    repeatEnabled = false,
+                    repeatDelayMs = SentenceRepeatPolicy.DEFAULT_REPLAY_DELAY_MS
+                )
+            )
+            player.seekTo(range.startTimeMs)
+            if (player.playbackState == Player.STATE_IDLE) {
+                player.prepare()
+            }
             player.play()
         }
 

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.practicelistening.domain.model.ListeningContent
 import com.example.practicelistening.domain.model.Sentence
 import com.example.practicelistening.domain.timeline.SentenceTimeline
+import com.example.practicelistening.domain.timeline.SentenceTimingPolicy
 import com.example.practicelistening.data.repository.PracticeRepository
 import com.example.practicelistening.media.AudioPlayerController
 import com.example.practicelistening.media.AudioPractice
@@ -46,6 +47,7 @@ class PracticeViewModel(
     private var markerAutoScrollJob: Job? = null
     private var markerAutoScrollDirection = 0
     private var markerPointerFraction = 0f
+    private var markerDragWasClamped = false
     private var waveformRegionSelectionId: Long? = null
     private var isWaveformViewportManuallyPositioned = false
 
@@ -337,8 +339,7 @@ class PracticeViewModel(
         val target = SentenceTimeline.previousPlaybackTarget(
             visibleSentences = state.visibleSentences,
             activeSentenceId = state.activeSentenceId,
-            effectivePositionMs = effectiveCursorPosition(state),
-            restartThresholdMs = PREVIOUS_RESTART_THRESHOLD_MS
+            effectivePositionMs = effectiveCursorPosition(state)
         ) ?: return
         moveToSentenceById(target.id, shouldPlay = true)
     }
@@ -483,6 +484,15 @@ class PracticeViewModel(
         _uiState.update {
             it.copy(
                 userMessage = "La traducción automática aún no está disponible"
+            )
+        }
+    }
+
+    private fun showMinimumIntervalDistanceMessage() {
+        _uiState.update {
+            it.copy(
+                userMessage = "Los intervalos deben estar separados al menos " +
+                    "${SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS} ms"
             )
         }
     }
@@ -644,7 +654,18 @@ class PracticeViewModel(
         val splitTimeMs = state.currentPositionMs
         val sentence = state.sentences.firstOrNull {
             splitTimeMs > it.startTimeMs && splitTimeMs < it.endTimeMs
-        } ?: return
+        }
+        if (
+            sentence == null ||
+            !SentenceTimingPolicy.canSplit(
+                sentenceStartMs = sentence.startTimeMs,
+                sentenceEndMs = sentence.endTimeMs,
+                splitTimeMs = splitTimeMs
+            )
+        ) {
+            showMinimumIntervalDistanceMessage()
+            return
+        }
 
         stopMarkerAutoScroll()
         pausePlayback()
@@ -668,9 +689,7 @@ class PracticeViewModel(
             val split = repository.splitSentence(contentId, splitTimeMs)
             if (!split) {
                 pendingPlaybackReset = null
-                _uiState.update {
-                    it.copy(userMessage = "No se pudo crear el intervalo")
-                }
+                showMinimumIntervalDistanceMessage()
             }
         }
     }
@@ -737,6 +756,7 @@ class PracticeViewModel(
     private fun selectWaveformMarker(marker: WaveformMarkerSelection) {
         val validMarker = validateMarkerSelection(marker, _uiState.value.sentences) ?: return
         stopMarkerAutoScroll()
+        markerDragWasClamped = false
         waveformRegionSelectionId = null
         if (validMarker is WaveformMarkerSelection.SentenceBoundary) {
             isUserSeeking = false
@@ -759,6 +779,7 @@ class PracticeViewModel(
         val marker = _uiState.value.selectedWaveformMarker ?: return
         markerPointerFraction = pointerFraction
         if (!_uiState.value.isDraggingWaveformMarker) {
+            markerDragWasClamped = false
             if (marker is WaveformMarkerSelection.SentenceBoundary) {
                 pausePlayback()
             }
@@ -778,6 +799,9 @@ class PracticeViewModel(
         ).roundToLong()
         val bounds = markerBounds(marker) ?: return
         val timeMs = requestedTimeMs.coerceIn(bounds.first, bounds.last)
+        markerDragWasClamped =
+            marker is WaveformMarkerSelection.SentenceBoundary &&
+                requestedTimeMs != timeMs
 
         when (marker) {
             WaveformMarkerSelection.PlaybackCursor -> previewSeek(timeMs)
@@ -805,6 +829,8 @@ class PracticeViewModel(
         stopMarkerAutoScroll()
         val state = _uiState.value
         if (!state.isDraggingWaveformMarker) return
+        val shouldShowMinimumDistanceMessage = markerDragWasClamped
+        markerDragWasClamped = false
 
         when (val marker = state.selectedWaveformMarker) {
             WaveformMarkerSelection.PlaybackCursor -> {
@@ -838,8 +864,7 @@ class PracticeViewModel(
                         repository.moveSentenceBoundary(
                             leftSentenceId = marker.leftSentenceId,
                             rightSentenceId = marker.rightSentenceId,
-                            timeMs = boundaryTimeMs,
-                            minimumSentenceDurationMs = MINIMUM_SENTENCE_DURATION_MS
+                            timeMs = boundaryTimeMs
                         )
                     }.getOrDefault(false)
                     if (!updated) {
@@ -848,6 +873,9 @@ class PracticeViewModel(
                             deriveState(it.copy(sentences = persistedSentences))
                         }
                     }
+                }
+                if (shouldShowMinimumDistanceMessage) {
+                    showMinimumIntervalDistanceMessage()
                 }
             }
             null -> _uiState.update { it.copy(isDraggingWaveformMarker = false) }
@@ -925,12 +953,13 @@ class PracticeViewModel(
         return when (marker) {
             WaveformMarkerSelection.PlaybackCursor -> 0L.._uiState.value.durationMs
             is WaveformMarkerSelection.SentenceBoundary -> {
-                SentenceTimeline.boundaryBounds(
-                    sentences = persistedSentences,
-                    leftSentenceId = marker.leftSentenceId,
-                    rightSentenceId = marker.rightSentenceId,
-                    minimumSentenceDurationMs = MINIMUM_SENTENCE_DURATION_MS
-                )
+            SentenceTimeline.boundaryBounds(
+                sentences = persistedSentences,
+                leftSentenceId = marker.leftSentenceId,
+                rightSentenceId = marker.rightSentenceId,
+                minimumSentenceDurationMs =
+                    SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS
+            )
             }
         }
     }
@@ -994,8 +1023,7 @@ class PracticeViewModel(
         val previousPlaybackTarget = SentenceTimeline.previousPlaybackTarget(
             visibleSentences = visibleSentences,
             activeSentenceId = activeId,
-            effectivePositionMs = effectivePosition,
-            restartThresholdMs = PREVIOUS_RESTART_THRESHOLD_MS
+            effectivePositionMs = effectivePosition
         )
         val nextPlaybackTarget = SentenceTimeline.nextPlaybackTarget(
             visibleSentences = visibleSentences,
@@ -1052,6 +1080,7 @@ class PracticeViewModel(
         waveformRegionSelectionId = null
         cursorBoundaryTimeMs = null
         pendingPlaybackReset = null
+        markerDragWasClamped = false
         persistedSentences = emptyList()
         isWaveformViewportManuallyPositioned = false
         audioPlayer.release()
@@ -1065,8 +1094,6 @@ class PracticeViewModel(
 
     companion object {
         private const val MIN_WAVEFORM_WINDOW_MS = 500L
-        private const val MINIMUM_SENTENCE_DURATION_MS = 500L
-        private const val PREVIOUS_RESTART_THRESHOLD_MS = 300L
         private const val AUTO_SCROLL_ENTER_EDGE_FRACTION = 0.08f
         private const val AUTO_SCROLL_EXIT_EDGE_FRACTION = 0.12f
         private const val AUTO_SCROLL_WINDOWS_PER_SECOND = 0.35f

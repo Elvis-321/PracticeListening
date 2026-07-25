@@ -158,10 +158,22 @@ interface ListeningContentDao {
     suspend fun shiftSentencePositions(contentId: Long, position: Int)
 
     @Transaction
-    suspend fun splitSentence(contentId: Long, splitTimeMs: Long): Boolean {
+    suspend fun splitSentence(
+        contentId: Long,
+        splitTimeMs: Long,
+        minimumSentenceDurationMs: Long
+    ): Boolean {
         val sentence = getSentences(contentId).firstOrNull {
             splitTimeMs > it.startTimeMs && splitTimeMs < it.endTimeMs
         } ?: return false
+        val leftDurationMs = splitTimeMs - sentence.startTimeMs
+        val rightDurationMs = sentence.endTimeMs - splitTimeMs
+        if (
+            leftDurationMs < minimumSentenceDurationMs ||
+            rightDurationMs < minimumSentenceDurationMs
+        ) {
+            return false
+        }
 
         updateSentenceEnd(sentence.id, splitTimeMs)
         shiftSentencePositions(contentId, sentence.position)
