@@ -91,6 +91,7 @@ fun PracticeScreen(
         mutableStateOf(SentenceDisplayMode.TimestampOnly)
     }
     var sentenceEditorId by remember { mutableStateOf<Long?>(null) }
+    var resumeMainPlaybackAfterEditor by remember { mutableStateOf(false) }
     var boundaryContextMenu by remember {
         mutableStateOf<WaveformMarkerSelection.SentenceBoundary?>(null)
     }
@@ -104,6 +105,13 @@ fun PracticeScreen(
     val filteredSentences = state.visibleSentences
     val activeSentenceIndex = filteredSentences.indexOfFirst {
         it.id == state.activeSentenceId
+    }
+    val openSentenceEditor: (Long) -> Unit = { sentenceId ->
+        resumeMainPlaybackAfterEditor = state.isPlaybackRequested
+        if (state.isPlaybackRequested) {
+            onAction(PracticeAction.Pause)
+        }
+        sentenceEditorId = sentenceId
     }
 
     LaunchedEffect(activeSentenceIndex, state.sentenceFilter) {
@@ -409,7 +417,6 @@ fun PracticeScreen(
                         selectableSentenceIds[regionId]
                             ?.takeIf { it.id == state.activeSentenceId }
                             ?.let { sentence ->
-                                onAction(PracticeAction.Pause)
                                 sentenceRegionContextMenu = SentenceRegionContextMenu(
                                     sentenceId = sentence.id,
                                     anchorProgress = anchorProgress
@@ -494,7 +501,7 @@ fun PracticeScreen(
                             DropdownMenuItem(
                                 text = { Text("Editar") },
                                 onClick = {
-                                    sentenceEditorId = sentence.id
+                                    openSentenceEditor(sentence.id)
                                     sentenceRegionContextMenu = null
                                 }
                             )
@@ -545,7 +552,7 @@ fun PracticeScreen(
                         onClick = {
                             onAction(PracticeAction.PlaySentence(sentence.id))
                         },
-                        onLongClick = { sentenceEditorId = sentence.id }
+                        onLongClick = { openSentenceEditor(sentence.id) }
                     )
                 )
             }
@@ -576,34 +583,7 @@ fun PracticeScreen(
     state.sentences.firstOrNull { it.id == sentenceEditorId }?.let { sentence ->
         SentenceEditorDialog(
             sentence = sentence,
-            isPlaybackRequested = state.isPlaybackRequested &&
-                state.activeSentenceId == sentence.id,
-            onPlay = { repeat, repeatDelayMs ->
-                onAction(
-                    if (repeat) {
-                        PracticeAction.PlaySentenceRepeated(
-                            sentenceId = sentence.id,
-                            repeatDelayMs = repeatDelayMs
-                        )
-                    } else {
-                        PracticeAction.PlaySentence(sentence.id)
-                    }
-                )
-            },
-            onPause = {
-                onAction(PracticeAction.Pause)
-            },
-            onPlaybackModeChanged = { repeat, repeatDelayMs ->
-                onAction(
-                    PracticeAction.UpdateSentencePlaybackMode(
-                        repeat = repeat,
-                        repeatDelayMs = repeatDelayMs
-                    )
-                )
-            },
-            onRepeatDelayChanged = { repeatDelayMs ->
-                onAction(PracticeAction.UpdateSentenceRepeatDelay(repeatDelayMs))
-            },
+            mediaUri = state.content?.mediaUri.orEmpty(),
             onTranscribe = {
                 onAction(PracticeAction.TranscribeSentence(sentence.id))
             },
@@ -621,8 +601,13 @@ fun PracticeScreen(
                 )
             },
             onDismiss = {
-                onAction(PracticeAction.CloseSentenceEditor(sentence.id))
                 sentenceEditorId = null
+                val shouldResumeMainPlayback =
+                    resumeMainPlaybackAfterEditor && !state.isPlaybackRequested
+                resumeMainPlaybackAfterEditor = false
+                if (shouldResumeMainPlayback) {
+                    onAction(PracticeAction.PlayPause)
+                }
             }
         )
     }

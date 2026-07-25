@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.SlowMotionVideo
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Timer
@@ -39,7 +41,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,10 +53,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.practicelistening.domain.model.Sentence
+import com.example.practicelistening.media.SentencePreviewPlayer
+import com.example.practicelistening.media.SentencePreviewSpeed
 import com.example.practicelistening.ui.theme.AppSpacing
 import com.example.practicelistening.ui.theme.AppSemanticColors
 import kotlinx.coroutines.delay
@@ -60,11 +67,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun SentenceEditorDialog(
     sentence: Sentence,
-    isPlaybackRequested: Boolean,
-    onPlay: (repeat: Boolean, repeatDelayMs: Long) -> Unit,
-    onPause: () -> Unit,
-    onPlaybackModeChanged: (repeat: Boolean, repeatDelayMs: Long) -> Unit,
-    onRepeatDelayChanged: (repeatDelayMs: Long) -> Unit,
+    mediaUri: String,
     onTranscribe: () -> Unit,
     onTranslate: () -> Unit,
     onSave: (
@@ -74,6 +77,25 @@ fun SentenceEditorDialog(
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val previewPlayer = remember(
+        sentence.id,
+        mediaUri,
+        sentence.startTimeMs,
+        sentence.endTimeMs
+    ) {
+        SentencePreviewPlayer(
+            context = context,
+            mediaUri = mediaUri,
+            sentenceStartMs = sentence.startTimeMs,
+            sentenceEndMs = sentence.endTimeMs
+        )
+    }
+    val previewState by previewPlayer.state.collectAsState()
+    DisposableEffect(previewPlayer) {
+        onDispose(previewPlayer::release)
+    }
+
     var originalText by rememberSaveable(sentence.id) {
         mutableStateOf(sentence.originalText)
     }
@@ -151,24 +173,19 @@ fun SentenceEditorDialog(
                         .height(ACTION_BUTTON_SIZE)
                 ) {
                     IconButton(
-                        onClick = {
-                            if (isPlaybackRequested) {
-                                onPause()
-                            } else {
-                                onPlay(playbackMode.repeat, repeatDelayMs)
-                            }
-                        },
+                        onClick = previewPlayer::togglePlayback,
+                        enabled = previewState.isPrepared,
                         modifier = Modifier
                             .align(Alignment.Center)
                             .size(ACTION_BUTTON_SIZE)
                     ) {
                         Icon(
-                            imageVector = if (isPlaybackRequested) {
+                            imageVector = if (previewState.isPlaybackRequested) {
                                 Icons.Default.Pause
                             } else {
                                 Icons.Default.PlayArrow
                             },
-                            contentDescription = if (isPlaybackRequested) {
+                            contentDescription = if (previewState.isPlaybackRequested) {
                                 "Pausar oración"
                             } else {
                                 "Reproducir oración"
@@ -178,10 +195,44 @@ fun SentenceEditorDialog(
                     }
                     IconButton(
                         onClick = {
+                            previewPlayer.setSpeed(previewState.speed.next())
+                        },
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .offset(x = SPEED_BUTTON_OFFSET)
+                            .size(MODE_BUTTON_SIZE)
+                    ) {
+                        Icon(
+                            imageVector = if (
+                                previewState.speed == SentencePreviewSpeed.Slow
+                            ) {
+                                Icons.Default.SlowMotionVideo
+                            } else {
+                                Icons.Default.Speed
+                            },
+                            contentDescription = if (
+                                previewState.speed == SentencePreviewSpeed.Slow
+                            ) {
+                                "Velocidad despacio. Cambiar a normal"
+                            } else {
+                                "Velocidad normal. Cambiar a despacio"
+                            },
+                            tint = if (
+                                previewState.speed == SentencePreviewSpeed.Slow
+                            ) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(MODE_ICON_SIZE)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
                             playbackMode = playbackMode.next()
-                            onPlaybackModeChanged(
-                                playbackMode.repeat,
-                                repeatDelayMs
+                            previewPlayer.setRepeatMode(
+                                enabled = playbackMode.repeat,
+                                delayMs = repeatDelayMs
                             )
                         },
                         modifier = Modifier
@@ -219,7 +270,7 @@ fun SentenceEditorDialog(
                             selectedDelayMs = repeatDelayMs,
                             onDelaySelected = { selectedDelayMs ->
                                 repeatDelayMs = selectedDelayMs
-                                onRepeatDelayChanged(selectedDelayMs)
+                                previewPlayer.setRepeatDelay(selectedDelayMs)
                             },
                             modifier = Modifier
                                 .align(Alignment.Center)
@@ -385,6 +436,7 @@ private val ACTION_ICON_SIZE = 48.dp
 private val MODE_BUTTON_SIZE = 48.dp
 private val MODE_ICON_SIZE = 28.dp
 private val REPEAT_DELAY_ICON_SIZE = 20.dp
+private val SPEED_BUTTON_OFFSET = (-60).dp
 private val MODE_BUTTON_OFFSET = 60.dp
 private val REPEAT_DELAY_BUTTON_OFFSET = 112.dp
 private const val KEYBOARD_VISIBILITY_DELAY_MS = 250L

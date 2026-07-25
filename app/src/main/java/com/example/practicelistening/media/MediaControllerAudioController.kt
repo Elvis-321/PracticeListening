@@ -169,24 +169,6 @@ class MediaControllerAudioController(
         }
     }
 
-    override fun updateRepeatMode(
-        repeat: Boolean,
-        repeatDelayMs: Long
-    ) {
-        configureRepeat(
-            repeat = repeat,
-            repeatDelayMs = repeatDelayMs,
-            onConfigured = {}
-        )
-    }
-
-    override fun updateRepeatDelay(repeatDelayMs: Long) {
-        updateRepeatMode(
-            repeat = true,
-            repeatDelayMs = repeatDelayMs
-        )
-    }
-
     override fun release() {
         progressJob?.cancel()
         controller?.removeListener(playerListener)

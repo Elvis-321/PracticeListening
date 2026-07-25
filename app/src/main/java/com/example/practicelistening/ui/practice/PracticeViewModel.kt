@@ -13,7 +13,6 @@ import com.example.practicelistening.media.AudioPlayerController
 import com.example.practicelistening.media.AudioPractice
 import com.example.practicelistening.media.AudioSentence
 import com.example.practicelistening.media.MediaControllerAudioController
-import com.example.practicelistening.media.SentenceRepeatPolicy
 import com.example.practicelistening.media.WaveformLoader
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -87,23 +86,6 @@ class PracticeViewModel(
             PracticeAction.NextSentence -> navigateToNextBoundary()
             PracticeAction.NextSentenceAndPlay -> playNextSentence()
             is PracticeAction.PlaySentence -> playSentence(action.sentenceId)
-            is PracticeAction.PlaySentenceRepeated -> playSentence(
-                sentenceId = action.sentenceId,
-                repeat = true,
-                repeatDelayMs = action.repeatDelayMs
-            )
-            is PracticeAction.UpdateSentencePlaybackMode -> {
-                audioPlayer.updateRepeatMode(
-                    repeat = action.repeat,
-                    repeatDelayMs = action.repeatDelayMs
-                )
-            }
-            is PracticeAction.UpdateSentenceRepeatDelay -> {
-                audioPlayer.updateRepeatDelay(action.repeatDelayMs)
-            }
-            is PracticeAction.CloseSentenceEditor -> {
-                closeSentenceEditor(action.sentenceId)
-            }
             is PracticeAction.SelectSentenceFromWaveform -> {
                 selectSentenceFromWaveform(action.sentenceId)
             }
@@ -419,27 +401,9 @@ class PracticeViewModel(
         audioPlayer.seekTo(target, playWhenReady = false)
     }
 
-    private fun playSentence(
-        sentenceId: Long,
-        repeat: Boolean = false,
-        repeatDelayMs: Long = SentenceRepeatPolicy.DEFAULT_REPLAY_DELAY_MS
-    ) {
+    private fun playSentence(sentenceId: Long) {
         val index = _uiState.value.sentences.indexOfFirst { it.id == sentenceId }
-        if (repeat) {
-            moveToSentence(
-                index = index,
-                shouldPlay = true,
-                repeat = true,
-                repeatDelayMs = repeatDelayMs
-            )
-        } else {
-            playSentenceAt(index)
-        }
-    }
-
-    private fun closeSentenceEditor(sentenceId: Long) {
-        val index = _uiState.value.sentences.indexOfFirst { it.id == sentenceId }
-        moveToSentence(index = index, shouldPlay = false)
+        playSentenceAt(index)
     }
 
     private fun selectSentenceFromWaveform(sentenceId: Long) {
@@ -576,8 +540,6 @@ class PracticeViewModel(
     private fun moveToSentence(
         index: Int,
         shouldPlay: Boolean,
-        repeat: Boolean = false,
-        repeatDelayMs: Long = SentenceRepeatPolicy.DEFAULT_REPLAY_DELAY_MS,
         selectedMarker: WaveformMarkerSelection =
             WaveformMarkerSelection.PlaybackCursor
     ) {
@@ -609,9 +571,7 @@ class PracticeViewModel(
         if (shouldPlay) {
             audioPlayer.playRange(
                 startMs = sentence.startTimeMs,
-                endMs = sentence.endTimeMs,
-                repeat = repeat,
-                repeatDelayMs = repeatDelayMs
+                endMs = sentence.endTimeMs
             )
         } else {
             audioPlayer.seekTo(sentence.startTimeMs, playWhenReady = false)
