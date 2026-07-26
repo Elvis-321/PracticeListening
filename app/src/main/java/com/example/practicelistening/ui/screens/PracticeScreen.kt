@@ -30,8 +30,10 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RemoveRedEye
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -90,6 +92,9 @@ fun PracticeScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var sentenceDisplayMode by remember {
         mutableStateOf(SentenceDisplayMode.TimestampOnly)
+    }
+    var intervalVisualType by remember {
+        mutableStateOf(IntervalVisualType.One)
     }
     var sentenceEditorId by remember { mutableStateOf<Long?>(null) }
     var resumeMainPlaybackAfterEditor by remember { mutableStateOf(false) }
@@ -331,19 +336,36 @@ fun PracticeScreen(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                IntervalTypeSelector()
-                IconButton(
-                    enabled = !state.isTimelineMutationPending,
-                    onClick = {
-                        onAction(PracticeAction.SplitCurrentSentence)
-                    }
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Añadir oración"
+                Row {
+                    PlaceholderNavigationButton(
+                        direction = PlaceholderNavigationDirection.Previous,
+                        enabled = !state.isTimelineMutationPending
                     )
+                    PlaceholderNavigationButton(
+                        direction = PlaceholderNavigationDirection.Next,
+                        enabled = !state.isTimelineMutationPending
+                    )
+                }
+                Row {
+                    IntervalTypeSelector(
+                        selectedType = intervalVisualType,
+                        enabled = !state.isTimelineMutationPending,
+                        onTypeSelected = { intervalVisualType = it }
+                    )
+                    IconButton(
+                        enabled = !state.isTimelineMutationPending,
+                        onClick = {
+                            onAction(PracticeAction.SplitCurrentSentence)
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Añadir oración"
+                        )
+                    }
                 }
             }
             BoxWithConstraints {
@@ -532,12 +554,14 @@ fun PracticeScreen(
             displayMode = sentenceDisplayMode,
             filter = state.sentenceFilter,
             enabled = !state.isTimelineMutationPending,
+            intervalVisualType = intervalVisualType,
             onChangeDisplayMode = {
                 sentenceDisplayMode = sentenceDisplayMode.next()
             },
             onChangeFilter = {
                 onAction(PracticeAction.ChangeSentenceFilter(it))
             },
+            onIntervalTypeSelected = { intervalVisualType = it },
             modifier = Modifier.padding(horizontal = AppSpacing.screenContent)
         )
         LazyColumn(
@@ -668,6 +692,9 @@ fun PracticeScreen(
 
 @Composable
 private fun IntervalTypeSelector(
+    selectedType: IntervalVisualType,
+    enabled: Boolean,
+    onTypeSelected: (IntervalVisualType) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -677,38 +704,108 @@ private fun IntervalTypeSelector(
             modifier = Modifier
                 .size(48.dp)
                 .combinedClickable(
+                    enabled = enabled,
                     onClick = {},
                     onLongClickLabel = "Mostrar tipos de intervalo",
                     onLongClick = { menuExpanded = true }
                 )
                 .semantics {
-                    contentDescription = "Intervalo I uno"
+                    contentDescription =
+                        "Intervalo cuadrado ${selectedType.number}"
                 },
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = "I₁",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.titleLarge
+            IntervalTypeGlyph(
+                type = selectedType,
+                isSelected = true,
+                tint = if (enabled) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                }
             )
         }
         DropdownMenu(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false }
         ) {
-            listOf("I₂", "I₃", "I₄").forEach { intervalLabel ->
+            IntervalVisualType.entries.forEach { option ->
                 DropdownMenuItem(
                     text = {
-                        Text(
-                            text = intervalLabel,
-                            style = MaterialTheme.typography.titleMedium
+                        IntervalTypeGlyph(
+                            type = option,
+                            isSelected = option == selectedType,
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     },
-                    onClick = { menuExpanded = false }
+                    onClick = {
+                        onTypeSelected(option)
+                        menuExpanded = false
+                    }
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun IntervalTypeGlyph(
+    type: IntervalVisualType,
+    isSelected: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier.size(32.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (isSelected) {
+                Icons.Default.Stop
+            } else {
+                Icons.Outlined.CropSquare
+            },
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .size(27.dp)
+        )
+        Text(
+            text = type.subscript,
+            color = tint,
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.align(Alignment.BottomEnd)
+        )
+    }
+}
+
+@Composable
+private fun PlaceholderNavigationButton(
+    direction: PlaceholderNavigationDirection,
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    IconButton(
+        onClick = {},
+        enabled = enabled,
+        modifier = modifier.size(48.dp)
+    ) {
+        Icon(
+            imageVector = when (direction) {
+                PlaceholderNavigationDirection.Previous -> {
+                    Icons.AutoMirrored.Filled.KeyboardArrowLeft
+                }
+                PlaceholderNavigationDirection.Next -> {
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight
+                }
+            },
+            contentDescription = when (direction) {
+                PlaceholderNavigationDirection.Previous -> "Control anterior"
+                PlaceholderNavigationDirection.Next -> "Control siguiente"
+            }
+        )
     }
 }
 
@@ -819,8 +916,10 @@ private fun SentenceToolbar(
     displayMode: SentenceDisplayMode,
     filter: SentenceFilter,
     enabled: Boolean,
+    intervalVisualType: IntervalVisualType,
     onChangeDisplayMode: () -> Unit,
     onChangeFilter: (SentenceFilter) -> Unit,
+    onIntervalTypeSelected: (IntervalVisualType) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var filterMenuExpanded by remember { mutableStateOf(false) }
@@ -837,6 +936,19 @@ private fun SentenceToolbar(
             style = MaterialTheme.typography.titleMedium
         )
         Row {
+            PlaceholderNavigationButton(
+                direction = PlaceholderNavigationDirection.Previous,
+                enabled = enabled
+            )
+            PlaceholderNavigationButton(
+                direction = PlaceholderNavigationDirection.Next,
+                enabled = enabled
+            )
+            IntervalTypeSelector(
+                selectedType = intervalVisualType,
+                enabled = enabled,
+                onTypeSelected = onIntervalTypeSelected
+            )
             IconButton(
                 enabled = enabled,
                 onClick = onChangeDisplayMode
@@ -908,6 +1020,21 @@ private enum class SentenceDisplayMode {
         Transcription -> TimestampOnly
         TimestampOnly -> All
     }
+}
+
+private enum class IntervalVisualType(
+    val number: Int,
+    val subscript: String
+) {
+    One(number = 1, subscript = "₁"),
+    Two(number = 2, subscript = "₂"),
+    Three(number = 3, subscript = "₃"),
+    Four(number = 4, subscript = "₄")
+}
+
+private enum class PlaceholderNavigationDirection {
+    Previous,
+    Next
 }
 
 private val SentenceFilter.label: String
