@@ -182,10 +182,7 @@ interface ListeningContentDao {
                 id = 0,
                 startTimeMs = splitTimeMs,
                 endTimeMs = sentence.endTimeMs,
-                position = sentence.position + 1,
-                originalText = "",
-                translatedText = "",
-                isHighlighted = false
+                position = sentence.position + 1
             )
         )
         return true

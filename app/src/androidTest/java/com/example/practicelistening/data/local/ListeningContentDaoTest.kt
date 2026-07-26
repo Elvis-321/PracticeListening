@@ -90,6 +90,54 @@ class ListeningContentDaoTest {
         assertEquals(1, sentences[1].position)
     }
 
+    @Test
+    fun splitSentence_copiesParentDataToBothResultingSentences() = runBlocking {
+        val contentId = dao.insertContent(
+            ListeningContentEntity(
+                title = "Prueba",
+                mediaUri = "file:///test.mp3",
+                mediaType = "AUDIO",
+                durationMs = 2_000L
+            )
+        )
+        val originalId = dao.insertSentence(
+            sentence(
+                contentId = contentId,
+                originalText = "Texto original",
+                translatedText = "Translated text",
+                isHighlighted = true,
+                startTimeMs = 0L,
+                endTimeMs = 2_000L,
+                position = 0
+            )
+        )
+
+        assertTrue(
+            dao.splitSentence(
+                contentId = contentId,
+                splitTimeMs = 750L,
+                minimumSentenceDurationMs = 100L
+            )
+        )
+
+        val sentences = dao.getSentences(contentId)
+        assertEquals(2, sentences.size)
+        assertEquals(originalId, sentences[0].id)
+        assertEquals(0L, sentences[0].startTimeMs)
+        assertEquals(750L, sentences[0].endTimeMs)
+        assertEquals(0, sentences[0].position)
+        assertTrue(sentences[1].id != originalId)
+        assertEquals(750L, sentences[1].startTimeMs)
+        assertEquals(2_000L, sentences[1].endTimeMs)
+        assertEquals(1, sentences[1].position)
+
+        sentences.forEach { result ->
+            assertEquals("Texto original", result.originalText)
+            assertEquals("Translated text", result.translatedText)
+            assertTrue(result.isHighlighted)
+        }
+    }
+
     private fun sentence(
         contentId: Long,
         originalText: String,
