@@ -49,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
@@ -90,10 +91,10 @@ fun PracticeScreen(
 ) {
     val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
-    var sentenceDisplayMode by remember {
+    var sentenceDisplayMode by rememberSaveable {
         mutableStateOf(SentenceDisplayMode.TimestampOnly)
     }
-    var intervalVisualType by remember {
+    var intervalVisualType by rememberSaveable {
         mutableStateOf(IntervalVisualType.One)
     }
     var sentenceEditorId by remember { mutableStateOf<Long?>(null) }
@@ -550,50 +551,54 @@ fun PracticeScreen(
                 }
             }
         }
-        SentenceToolbar(
-            displayMode = sentenceDisplayMode,
-            filter = state.sentenceFilter,
-            enabled = !state.isTimelineMutationPending,
-            intervalVisualType = intervalVisualType,
-            onChangeDisplayMode = {
-                sentenceDisplayMode = sentenceDisplayMode.next()
-            },
-            onChangeFilter = {
-                onAction(PracticeAction.ChangeSentenceFilter(it))
-            },
-            onIntervalTypeSelected = { intervalVisualType = it },
-            modifier = Modifier.padding(horizontal = AppSpacing.screenContent)
-        )
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            state = sentenceListState,
-            contentPadding = PaddingValues(horizontal = AppSpacing.surfaceEdge),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.compact)
-        ) {
-            items(
-                items = filteredSentences,
-                key = { it.id }
-            ) { sentence ->
-                TimedSentenceItem(
-                    sentence = TimedSentence(
-                        timestamp = formatPracticeTimestamp(sentence.startTimeMs),
-                        original = sentence.originalText,
-                        translation = sentence.translatedText,
-                        startTimeMs = sentence.startTimeMs,
-                        endTimeMs = sentence.endTimeMs
-                    ),
-                    showOriginal = sentenceDisplayMode != SentenceDisplayMode.TimestampOnly,
-                    showTranslation = sentenceDisplayMode == SentenceDisplayMode.All,
-                    isActive = sentence.id == state.activeSentenceId,
-                    isHighlighted = sentence.isHighlighted,
-                    modifier = Modifier.combinedClickable(
-                        enabled = !state.isTimelineMutationPending,
-                        onClick = {
-                            onAction(PracticeAction.PlaySentence(sentence.id))
-                        },
-                        onLongClick = { openSentenceEditor(sentence.id) }
+        if (state.practiceMode != PracticeMode.Edit) {
+            SentenceToolbar(
+                displayMode = sentenceDisplayMode,
+                filter = state.sentenceFilter,
+                enabled = !state.isTimelineMutationPending,
+                intervalVisualType = intervalVisualType,
+                onChangeDisplayMode = {
+                    sentenceDisplayMode = sentenceDisplayMode.next()
+                },
+                onChangeFilter = {
+                    onAction(PracticeAction.ChangeSentenceFilter(it))
+                },
+                onIntervalTypeSelected = { intervalVisualType = it },
+                modifier = Modifier.padding(horizontal = AppSpacing.screenContent)
+            )
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                state = sentenceListState,
+                contentPadding = PaddingValues(horizontal = AppSpacing.surfaceEdge),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.compact)
+            ) {
+                items(
+                    items = filteredSentences,
+                    key = { it.id }
+                ) { sentence ->
+                    TimedSentenceItem(
+                        sentence = TimedSentence(
+                            timestamp = formatPracticeTimestamp(sentence.startTimeMs),
+                            original = sentence.originalText,
+                            translation = sentence.translatedText,
+                            startTimeMs = sentence.startTimeMs,
+                            endTimeMs = sentence.endTimeMs
+                        ),
+                        showOriginal =
+                            sentenceDisplayMode != SentenceDisplayMode.TimestampOnly,
+                        showTranslation =
+                            sentenceDisplayMode == SentenceDisplayMode.All,
+                        isActive = sentence.id == state.activeSentenceId,
+                        isHighlighted = sentence.isHighlighted,
+                        modifier = Modifier.combinedClickable(
+                            enabled = !state.isTimelineMutationPending,
+                            onClick = {
+                                onAction(PracticeAction.PlaySentence(sentence.id))
+                            },
+                            onLongClick = { openSentenceEditor(sentence.id) }
+                        )
                     )
-                )
+                }
             }
         }
         PlaybackControls(

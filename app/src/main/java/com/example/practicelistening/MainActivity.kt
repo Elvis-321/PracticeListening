@@ -1,6 +1,10 @@
 package com.example.practicelistening
 
 import android.app.Application
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -28,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -45,6 +50,7 @@ import com.example.practicelistening.ui.home.HomeViewModel
 import com.example.practicelistening.ui.home.HomeViewModelFactory
 import com.example.practicelistening.ui.home.MediaImportProgressDialog
 import com.example.practicelistening.ui.practice.PracticeAction
+import com.example.practicelistening.ui.practice.PracticeMode
 import com.example.practicelistening.ui.practice.PracticeUiState
 import com.example.practicelistening.ui.practice.PracticeViewModel
 import com.example.practicelistening.ui.practice.PracticeViewModelFactory
@@ -99,7 +105,7 @@ fun PracticeListeningApp(
     onThemeModeSelected: (ThemeMode) -> Unit = {},
     onThemePaletteSelected: (ThemePalette) -> Unit = {}
 ) {
-    var selectedItem by remember { mutableIntStateOf(0) }
+    var selectedItem by rememberSaveable { mutableIntStateOf(0) }
     val context = LocalContext.current
     val appContainer = remember(context) {
         (context.applicationContext as PracticeListeningApplication).container
@@ -119,6 +125,16 @@ fun PracticeListeningApp(
     )
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
     val practiceState by practiceViewModel.uiState.collectAsStateWithLifecycle()
+    val isEditingPractice = selectedItem == PRACTICE_INDEX &&
+        practiceState.practiceMode == PracticeMode.Edit
+
+    LaunchedEffect(isEditingPractice) {
+        context.findActivity()?.requestedOrientation = if (isEditingPractice) {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -137,15 +153,17 @@ fun PracticeListeningApp(
         containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
         bottomBar = {
-            AppNavigationBar(
-                selectedItem = selectedItem,
-                onItemSelected = { index ->
-                    if (selectedItem == PRACTICE_INDEX && index != PRACTICE_INDEX) {
-                        practiceViewModel.onAction(PracticeAction.Pause)
+            if (!isEditingPractice) {
+                AppNavigationBar(
+                    selectedItem = selectedItem,
+                    onItemSelected = { index ->
+                        if (selectedItem == PRACTICE_INDEX && index != PRACTICE_INDEX) {
+                            practiceViewModel.onAction(PracticeAction.Pause)
+                        }
+                        selectedItem = index
                     }
-                    selectedItem = index
-                }
-            )
+                )
+            }
         }
     ) { innerPadding ->
         NavigationScreen(
@@ -167,6 +185,11 @@ fun PracticeListeningApp(
             onPracticeAction = practiceViewModel::onAction,
             onBackFromPractice = {
                 practiceViewModel.onAction(PracticeAction.Pause)
+                if (practiceState.practiceMode == PracticeMode.Edit) {
+                    practiceViewModel.onAction(
+                        PracticeAction.ChangePracticeMode(PracticeMode.Mixed)
+                    )
+                }
                 selectedItem = HOME_INDEX
             },
             modifier = Modifier
@@ -264,3 +287,9 @@ fun PracticeListeningPreview() {
 private const val HOME_INDEX = 0
 private const val PRACTICE_INDEX = 1
 private const val SETTINGS_INDEX = 2
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
