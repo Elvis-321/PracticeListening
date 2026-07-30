@@ -33,6 +33,7 @@ class ContentRepository(
                     title = preparedMedia.title,
                     mediaUri = preparedMedia.mediaUri,
                     mediaType = preparedMedia.mediaType,
+                    mediaMimeType = preparedMedia.mediaMimeType,
                     durationMs = preparedMedia.durationMs,
                     level = null,
                     waveformUri = preparedMedia.waveformUri

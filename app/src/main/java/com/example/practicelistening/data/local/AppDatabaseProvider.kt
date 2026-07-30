@@ -19,7 +19,8 @@ object AppDatabaseProvider {
                 MIGRATION_1_2,
                 MIGRATION_2_3,
                 MIGRATION_3_4,
-                MIGRATION_4_5
+                MIGRATION_4_5,
+                MIGRATION_5_6
             )
                 .build().also { instance = it }
         }
@@ -73,6 +74,94 @@ object AppDatabaseProvider {
             db.execSQL(
                 "ALTER TABLE sentences " +
                     "ADD COLUMN isHighlighted INTEGER NOT NULL DEFAULT 0"
+            )
+        }
+    }
+
+    internal val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE listening_contents ADD COLUMN mediaMimeType TEXT"
+            )
+            db.execSQL(
+                "ALTER TABLE listening_contents ADD COLUMN languageCode TEXT"
+            )
+            db.execSQL(
+                "ALTER TABLE listening_contents ADD COLUMN transcriptionText TEXT"
+            )
+            db.execSQL(
+                "ALTER TABLE listening_contents ADD COLUMN translationText TEXT"
+            )
+            db.execSQL(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                    index_sentences_contentId_position
+                ON sentences (contentId, position)
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS phrases (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    sentenceId INTEGER NOT NULL,
+                    transcriptionText TEXT NOT NULL,
+                    translationText TEXT,
+                    startTimeMs INTEGER NOT NULL,
+                    endTimeMs INTEGER NOT NULL,
+                    position INTEGER NOT NULL,
+                    FOREIGN KEY(sentenceId) REFERENCES sentences(id)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                    index_phrases_sentenceId_position
+                ON phrases (sentenceId, position)
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS audio_words (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    phraseId INTEGER NOT NULL,
+                    transcriptionText TEXT NOT NULL,
+                    startTimeMs INTEGER NOT NULL,
+                    endTimeMs INTEGER NOT NULL,
+                    position INTEGER NOT NULL,
+                    confidence REAL,
+                    FOREIGN KEY(phraseId) REFERENCES phrases(id)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                    index_audio_words_phraseId_position
+                ON audio_words (phraseId, position)
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO phrases (
+                    sentenceId,
+                    transcriptionText,
+                    translationText,
+                    startTimeMs,
+                    endTimeMs,
+                    position
+                )
+                SELECT
+                    id,
+                    originalText,
+                    translatedText,
+                    startTimeMs,
+                    endTimeMs,
+                    0
+                FROM sentences
+                """.trimIndent()
             )
         }
     }

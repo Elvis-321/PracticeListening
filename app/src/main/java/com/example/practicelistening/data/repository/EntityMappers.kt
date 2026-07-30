@@ -12,8 +12,12 @@ internal fun ListeningContentEntity.toDomain(): ListeningContent = ListeningCont
     mediaUri = mediaUri,
     mediaType = mediaType,
     durationMs = durationMs,
+    mediaMimeType = mediaMimeType,
+    languageCode = languageCode,
     level = contentLevelFromValue(level),
-    waveformUri = waveformUri
+    waveformUri = waveformUri,
+    transcriptionText = transcriptionText,
+    translationText = translationText
 )
 
 internal fun ListeningContent.toEntity(): ListeningContentEntity = ListeningContentEntity(
@@ -22,8 +26,12 @@ internal fun ListeningContent.toEntity(): ListeningContentEntity = ListeningCont
     mediaUri = mediaUri,
     mediaType = mediaType,
     durationMs = durationMs,
+    mediaMimeType = mediaMimeType,
+    languageCode = languageCode,
     level = level?.name,
-    waveformUri = waveformUri
+    waveformUri = waveformUri,
+    transcriptionText = transcriptionText,
+    translationText = translationText
 )
 
 internal fun SentenceEntity.toDomain(): Sentence = Sentence(

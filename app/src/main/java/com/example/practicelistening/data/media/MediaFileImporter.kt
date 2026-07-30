@@ -18,6 +18,7 @@ internal data class PreparedMedia(
     val title: String,
     val mediaUri: String,
     val mediaType: String,
+    val mediaMimeType: String?,
     val durationMs: Long,
     val waveformUri: String
 )
@@ -97,6 +98,7 @@ internal object MediaFileImporter {
                 title = title,
                 mediaUri = copiedFile.toUri().toString(),
                 mediaType = mediaType,
+                mediaMimeType = mimeType.ifBlank { null },
                 durationMs = durationMs,
                 waveformUri = generatedWaveformFile.toUri().toString()
             )

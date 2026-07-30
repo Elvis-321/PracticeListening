@@ -29,22 +29,43 @@ interface ListeningContentDao {
     @Query("SELECT * FROM sentences WHERE id = :sentenceId LIMIT 1")
     suspend fun getSentence(sentenceId: Long): SentenceEntity?
 
+    @Query("SELECT * FROM phrases WHERE sentenceId = :sentenceId ORDER BY position")
+    suspend fun getPhrases(sentenceId: Long): List<PhraseEntity>
+
+    @Query("SELECT * FROM audio_words WHERE phraseId = :phraseId ORDER BY position")
+    suspend fun getWords(phraseId: Long): List<AudioWordEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertContent(content: ListeningContentEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSentence(sentence: SentenceEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPhrase(phrase: PhraseEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertWords(words: List<AudioWordEntity>): List<Long>
+
     @Transaction
     suspend fun insertContentWithInitialSentence(
         content: ListeningContentEntity
     ): Long {
         val contentId = insertContent(content)
-        insertSentence(
+        val sentenceId = insertSentence(
             SentenceEntity(
                 contentId = contentId,
                 originalText = "",
                 translatedText = "",
+                startTimeMs = 0L,
+                endTimeMs = content.durationMs,
+                position = 0
+            )
+        )
+        insertPhrase(
+            PhraseEntity(
+                sentenceId = sentenceId,
+                transcriptionText = "",
                 startTimeMs = 0L,
                 endTimeMs = content.durationMs,
                 position = 0
@@ -59,6 +80,12 @@ interface ListeningContentDao {
     @Update
     suspend fun updateSentence(sentence: SentenceEntity)
 
+    @Update
+    suspend fun updatePhrase(phrase: PhraseEntity)
+
+    @Update
+    suspend fun updateWord(word: AudioWordEntity)
+
     @Delete
     suspend fun deleteContent(content: ListeningContentEntity)
 
@@ -66,10 +93,10 @@ interface ListeningContentDao {
     suspend fun deleteSentence(sentence: SentenceEntity)
 
     @Query("UPDATE sentences SET endTimeMs = :endTimeMs WHERE id = :sentenceId")
-    suspend fun updateSentenceEnd(sentenceId: Long, endTimeMs: Long)
+    suspend fun updateSentenceEndValue(sentenceId: Long, endTimeMs: Long)
 
     @Query("UPDATE sentences SET startTimeMs = :startTimeMs WHERE id = :sentenceId")
-    suspend fun updateSentenceStart(sentenceId: Long, startTimeMs: Long)
+    suspend fun updateSentenceStartValue(sentenceId: Long, startTimeMs: Long)
 
     @Query(
         """
@@ -80,12 +107,35 @@ interface ListeningContentDao {
         WHERE id = :sentenceId
         """
     )
-    suspend fun updateSentenceDetails(
+    suspend fun updateSentenceDetailsValue(
         sentenceId: Long,
         originalText: String,
         translatedText: String,
         isHighlighted: Boolean
     )
+
+    @Transaction
+    suspend fun updateSentenceDetails(
+        sentenceId: Long,
+        originalText: String,
+        translatedText: String,
+        isHighlighted: Boolean
+    ) {
+        updateSentenceDetailsValue(
+            sentenceId = sentenceId,
+            originalText = originalText,
+            translatedText = translatedText,
+            isHighlighted = isHighlighted
+        )
+        getPhrases(sentenceId).singleOrNull()?.let { phrase ->
+            updatePhrase(
+                phrase.copy(
+                    transcriptionText = originalText,
+                    translationText = translatedText.ifEmpty { null }
+                )
+            )
+        }
+    }
 
     @Transaction
     suspend fun moveSentenceBoundary(
@@ -105,16 +155,78 @@ interface ListeningContentDao {
         if (minimumTime > maximumTime) return false
 
         val boundaryTimeMs = requestedTimeMs.coerceIn(minimumTime, maximumTime)
-        updateSentenceEnd(leftSentence.id, boundaryTimeMs)
-        updateSentenceStart(rightSentence.id, boundaryTimeMs)
+        val leftPhrases = getPhrases(leftSentence.id)
+        val rightPhrases = getPhrases(rightSentence.id)
+        val leftEdgePhrase = leftPhrases.lastOrNull()
+        val rightEdgePhrase = rightPhrases.firstOrNull()
+
+        val wouldCrossLeftPhrase = leftEdgePhrase != null && (
+            boundaryTimeMs <= leftEdgePhrase.startTimeMs ||
+                leftPhrases.dropLast(1).any { it.endTimeMs > boundaryTimeMs }
+            )
+        val wouldCrossRightPhrase = rightEdgePhrase != null && (
+            boundaryTimeMs >= rightEdgePhrase.endTimeMs ||
+                rightPhrases.drop(1).any { it.startTimeMs < boundaryTimeMs }
+            )
+        if (wouldCrossLeftPhrase || wouldCrossRightPhrase) return false
+
+        if (
+            leftEdgePhrase != null &&
+            getWords(leftEdgePhrase.id).any { it.endTimeMs > boundaryTimeMs }
+        ) {
+            return false
+        }
+        if (
+            rightEdgePhrase != null &&
+            getWords(rightEdgePhrase.id).any { it.startTimeMs < boundaryTimeMs }
+        ) {
+            return false
+        }
+
+        updateSentenceEndValue(leftSentence.id, boundaryTimeMs)
+        updateSentenceStartValue(rightSentence.id, boundaryTimeMs)
+        leftEdgePhrase?.let {
+            updatePhrase(it.copy(endTimeMs = boundaryTimeMs))
+        }
+        rightEdgePhrase?.let {
+            updatePhrase(it.copy(startTimeMs = boundaryTimeMs))
+        }
         return true
     }
 
     @Query(
-        "UPDATE sentences SET position = position - 1 " +
+        "UPDATE sentences SET position = -position - 1 " +
             "WHERE contentId = :contentId AND position > :removedPosition"
     )
-    suspend fun compactSentencePositions(contentId: Long, removedPosition: Int)
+    suspend fun markSentencePositionsForCompaction(
+        contentId: Long,
+        removedPosition: Int
+    )
+
+    @Query(
+        "UPDATE sentences SET position = -position - 2 " +
+            "WHERE contentId = :contentId AND position < 0"
+    )
+    suspend fun restoreCompactedSentencePositions(contentId: Long)
+
+    suspend fun compactSentencePositions(contentId: Long, removedPosition: Int) {
+        markSentencePositionsForCompaction(contentId, removedPosition)
+        restoreCompactedSentencePositions(contentId)
+    }
+
+    @Query(
+        """
+        UPDATE phrases
+        SET sentenceId = :targetSentenceId,
+            position = position + :positionOffset
+        WHERE sentenceId = :sourceSentenceId
+        """
+    )
+    suspend fun movePhrasesToSentence(
+        sourceSentenceId: Long,
+        targetSentenceId: Long,
+        positionOffset: Int
+    )
 
     @Transaction
     suspend fun mergeSentenceBoundary(
@@ -128,21 +240,42 @@ interface ListeningContentDao {
             leftSentence.endTimeMs == rightSentence.startTimeMs
         if (!areAdjacent) return false
 
-        updateSentence(
-            leftSentence.copy(
-                endTimeMs = rightSentence.endTimeMs,
-                originalText = mergeSentenceText(
-                    leftSentence.originalText,
-                    rightSentence.originalText
-                ),
-                translatedText = mergeSentenceText(
-                    leftSentence.translatedText,
-                    rightSentence.translatedText
-                ),
-                isHighlighted = leftSentence.isHighlighted ||
-                    rightSentence.isHighlighted
-            )
+        val mergedSentence = leftSentence.copy(
+            endTimeMs = rightSentence.endTimeMs,
+            originalText = mergeSentenceText(
+                leftSentence.originalText,
+                rightSentence.originalText
+            ),
+            translatedText = mergeSentenceText(
+                leftSentence.translatedText,
+                rightSentence.translatedText
+            ),
+            isHighlighted = leftSentence.isHighlighted ||
+                rightSentence.isHighlighted
         )
+        val leftPhrases = getPhrases(leftSentence.id)
+        val rightPhrases = getPhrases(rightSentence.id)
+
+        updateSentence(mergedSentence)
+        if (rightPhrases.isNotEmpty()) {
+            val nextPosition = (leftPhrases.maxOfOrNull { it.position } ?: -1) + 1
+            movePhrasesToSentence(
+                sourceSentenceId = rightSentence.id,
+                targetSentenceId = leftSentence.id,
+                positionOffset = nextPosition
+            )
+        } else if (leftPhrases.isEmpty()) {
+            insertPhrase(
+                PhraseEntity(
+                    sentenceId = leftSentence.id,
+                    transcriptionText = mergedSentence.originalText,
+                    translationText = mergedSentence.translatedText.ifEmpty { null },
+                    startTimeMs = mergedSentence.startTimeMs,
+                    endTimeMs = mergedSentence.endTimeMs,
+                    position = 0
+                )
+            )
+        }
         deleteSentence(rightSentence)
         compactSentencePositions(
             contentId = leftSentence.contentId,
@@ -152,10 +285,21 @@ interface ListeningContentDao {
     }
 
     @Query(
-        "UPDATE sentences SET position = position + 1 " +
+        "UPDATE sentences SET position = -position - 1 " +
             "WHERE contentId = :contentId AND position > :position"
     )
-    suspend fun shiftSentencePositions(contentId: Long, position: Int)
+    suspend fun markSentencePositionsForShift(contentId: Long, position: Int)
+
+    @Query(
+        "UPDATE sentences SET position = -position " +
+            "WHERE contentId = :contentId AND position < 0"
+    )
+    suspend fun restoreShiftedSentencePositions(contentId: Long)
+
+    suspend fun shiftSentencePositions(contentId: Long, position: Int) {
+        markSentencePositionsForShift(contentId, position)
+        restoreShiftedSentencePositions(contentId)
+    }
 
     @Transaction
     suspend fun splitSentence(
@@ -175,16 +319,102 @@ interface ListeningContentDao {
             return false
         }
 
-        updateSentenceEnd(sentence.id, splitTimeMs)
+        val phrases = getPhrases(sentence.id)
+        val wordsByPhrase = mutableMapOf<Long, List<AudioWordEntity>>()
+        for (phrase in phrases) {
+            val words = getWords(phrase.id)
+            if (
+                words.any {
+                    it.startTimeMs < splitTimeMs && it.endTimeMs > splitTimeMs
+                }
+            ) {
+                return false
+            }
+            wordsByPhrase[phrase.id] = words
+        }
+
+        updateSentenceEndValue(sentence.id, splitTimeMs)
         shiftSentencePositions(contentId, sentence.position)
-        insertSentence(
+        val rightSentenceId = insertSentence(
             sentence.copy(
                 id = 0,
+                contentId = contentId,
                 startTimeMs = splitTimeMs,
                 endTimeMs = sentence.endTimeMs,
                 position = sentence.position + 1
             )
         )
+
+        var leftHasPhrase = false
+        var rightPhrasePosition = 0
+        for (phrase in phrases) {
+            when {
+                phrase.endTimeMs <= splitTimeMs -> {
+                    leftHasPhrase = true
+                }
+                phrase.startTimeMs >= splitTimeMs -> {
+                    updatePhrase(
+                        phrase.copy(
+                            sentenceId = rightSentenceId,
+                            position = rightPhrasePosition++
+                        )
+                    )
+                }
+                else -> {
+                    leftHasPhrase = true
+                    updatePhrase(phrase.copy(endTimeMs = splitTimeMs))
+                    val rightPhraseId = insertPhrase(
+                        phrase.copy(
+                            id = 0,
+                            sentenceId = rightSentenceId,
+                            startTimeMs = splitTimeMs,
+                            position = rightPhrasePosition++
+                        )
+                    )
+                    val words = wordsByPhrase.getValue(phrase.id)
+                    val leftWords = words.filter { it.endTimeMs <= splitTimeMs }
+                    val rightWords = words.filter { it.startTimeMs >= splitTimeMs }
+                    leftWords.forEachIndexed { index, word ->
+                        if (word.position != index) {
+                            updateWord(word.copy(position = index))
+                        }
+                    }
+                    rightWords.forEachIndexed { index, word ->
+                        updateWord(
+                            word.copy(
+                                phraseId = rightPhraseId,
+                                position = index
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!leftHasPhrase) {
+            insertPhrase(
+                PhraseEntity(
+                    sentenceId = sentence.id,
+                    transcriptionText = sentence.originalText,
+                    translationText = sentence.translatedText.ifEmpty { null },
+                    startTimeMs = sentence.startTimeMs,
+                    endTimeMs = splitTimeMs,
+                    position = 0
+                )
+            )
+        }
+        if (rightPhrasePosition == 0) {
+            insertPhrase(
+                PhraseEntity(
+                    sentenceId = rightSentenceId,
+                    transcriptionText = sentence.originalText,
+                    translationText = sentence.translatedText.ifEmpty { null },
+                    startTimeMs = splitTimeMs,
+                    endTimeMs = sentence.endTimeMs,
+                    position = 0
+                )
+            )
+        }
         return true
     }
 

@@ -15,7 +15,10 @@ import androidx.room.PrimaryKey
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["contentId"])]
+    indices = [
+        Index(value = ["contentId"]),
+        Index(value = ["contentId", "position"], unique = true)
+    ]
 )
 data class SentenceEntity(
     @PrimaryKey(autoGenerate = true)

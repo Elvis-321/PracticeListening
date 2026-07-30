@@ -133,6 +133,13 @@ fun PracticeScreen(
         }
     }
 
+    LaunchedEffect(state.practiceMode) {
+        if (state.practiceMode == PracticeMode.Practice) {
+            boundaryContextMenu = null
+            sentenceRegionContextMenu = null
+        }
+    }
+
     LaunchedEffect(state.userMessage) {
         val message = state.userMessage ?: return@LaunchedEffect
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -329,12 +336,13 @@ fun PracticeScreen(
                 menuExpanded = false
             }
         )
-        Column(
-            modifier = Modifier.padding(
-                horizontal = AppSpacing.surfaceEdge,
-                vertical = AppSpacing.itemGap
-            )
-        ) {
+        if (state.practiceMode != PracticeMode.Practice) {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = AppSpacing.surfaceEdge,
+                    vertical = AppSpacing.itemGap
+                )
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -369,8 +377,8 @@ fun PracticeScreen(
                     }
                 }
             }
-            BoxWithConstraints {
-                InteractiveWaveform(
+                BoxWithConstraints {
+                    InteractiveWaveform(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.primary,
                     amplitudes = visibleWaveform,
@@ -498,7 +506,7 @@ fun PracticeScreen(
                     }
                 }
 
-                sentenceRegionContextMenu?.let { contextMenu ->
+                    sentenceRegionContextMenu?.let { contextMenu ->
                     val sentence = state.sentences.firstOrNull {
                         it.id == contextMenu.sentenceId &&
                             it.id == state.activeSentenceId
@@ -547,6 +555,7 @@ fun PracticeScreen(
                                 onClick = {}
                             )
                         }
+                    }
                     }
                 }
             }

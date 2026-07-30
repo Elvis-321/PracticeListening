@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "content": {
+    "title": "Listening practice example",
+    "mediaType": "AUDIO",
+    "durationMs": 4200,
+    "languageCode": "en",
+    "level": "EASY",
+    "transcriptionText": "Listen carefully and repeat.",
+    "translationText": "Escucha con atención y repite.",
+    "sentences": [
+      {
+        "position": 0,
+        "originalText": "Listen carefully and repeat.",
+        "translatedText": "Escucha con atención y repite.",
+        "isHighlighted": false,
+        "startTimeMs": 500,
+        "endTimeMs": 3600,
+        "phrases": [
+          {
+            "position": 0,
+            "transcriptionText": "Listen carefully",
+            "translationText": "Escucha con atención",
+            "startTimeMs": 500,
+            "endTimeMs": 1900,
+            "words": [
+              {
+                "position": 0,
+                "transcriptionText": "Listen",
+                "startTimeMs": 500,
+                "endTimeMs": 1050,
+                "confidence": 0.99
+              },
+              {
+                "position": 1,
+                "transcriptionText": "carefully",
+                "startTimeMs": 1100,
+                "endTimeMs": 1900,
+                "confidence": 0.98
+              }
+            ]
+          },
+          {
+            "position": 1,
+            "transcriptionText": "and repeat.",
+            "translationText": "y repite.",
+            "startTimeMs": 2200,
+            "endTimeMs": 3600,
+            "words": [
+              {
+                "position": 0,
+                "transcriptionText": "and",
+                "startTimeMs": 2200,
+                "endTimeMs": 2450,
+                "confidence": 0.99
+              },
+              {
+                "position": 1,
+                "transcriptionText": "repeat.",
+                "startTimeMs": 2500,
+                "endTimeMs": 3600,
+                "confidence": 0.97
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

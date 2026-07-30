@@ -20,7 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.ImportExport
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
@@ -96,6 +99,7 @@ fun SettingsScreen(
                             onPaletteSelected = onThemePaletteSelected
                         )
                         SettingsSection.Sync -> SynchronizationContent()
+                        SettingsSection.ImportExport -> ImportExportContent()
                         SettingsSection.Playback -> PlaybackContent()
                         SettingsSection.Audio -> AudioContent()
                         SettingsSection.Languages -> LanguagesContent()
@@ -366,6 +370,46 @@ private fun SynchronizationContent() {
 }
 
 @Composable
+private fun ImportExportContent() {
+    OutlinedButton(
+        onClick = {},
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(
+            imageVector = Icons.Default.FileUpload,
+            contentDescription = null
+        )
+        Text(
+            text = "Importar",
+            modifier = Modifier.padding(start = AppSpacing.itemGap)
+        )
+    }
+    Text(
+        text = "Seleccionar un audio y su archivo JSON de transcripción",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    OutlinedButton(
+        onClick = {},
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(
+            imageVector = Icons.Default.FileDownload,
+            contentDescription = null
+        )
+        Text(
+            text = "Exportar",
+            modifier = Modifier.padding(start = AppSpacing.itemGap)
+        )
+    }
+    Text(
+        text = "Guardar una práctica y sus datos en archivos externos",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
 private fun PlaybackContent() {
     DemoToggleRow(
         title = "Reproducción en segundo plano",
@@ -536,6 +580,7 @@ private enum class SettingsSection(
 ) {
     Themes("Temas", Icons.Default.Palette),
     Sync("Sincronización", Icons.Default.Sync),
+    ImportExport("Importar y exportar", Icons.Default.ImportExport),
     Playback("Reproducción", Icons.Default.PlayCircle),
     Audio("Audio y waveform", Icons.Default.GraphicEq),
     Languages("Idiomas", Icons.Default.Language),

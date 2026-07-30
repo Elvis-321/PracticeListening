@@ -10,7 +10,11 @@ data class ListeningContentEntity(
     val title: String,
     val mediaUri: String,
     val mediaType: String,
+    val mediaMimeType: String? = null,
     val durationMs: Long,
+    val languageCode: String? = null,
     val level: String? = null,
-    val waveformUri: String? = null
+    val waveformUri: String? = null,
+    val transcriptionText: String? = null,
+    val translationText: String? = null
 )
