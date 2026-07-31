@@ -129,4 +129,32 @@ object SentenceTimeline {
         val maximum = right.endTimeMs - minimumSentenceDurationMs
         return if (minimum > maximum) null else minimum..maximum
     }
+
+    fun startBoundaryBounds(
+        sentences: List<Sentence>,
+        sentenceId: Long,
+        minimumSentenceDurationMs: Long
+    ): LongRange? {
+        val index = sentences.indexOfFirst { it.id == sentenceId }
+        if (index < 0) return null
+        val sentence = sentences[index]
+        val minimum = sentences.getOrNull(index - 1)?.endTimeMs ?: 0L
+        val maximum = sentence.endTimeMs - minimumSentenceDurationMs
+        return if (minimum > maximum) null else minimum..maximum
+    }
+
+    fun endBoundaryBounds(
+        sentences: List<Sentence>,
+        sentenceId: Long,
+        timelineDurationMs: Long,
+        minimumSentenceDurationMs: Long
+    ): LongRange? {
+        val index = sentences.indexOfFirst { it.id == sentenceId }
+        if (index < 0) return null
+        val sentence = sentences[index]
+        val minimum = sentence.startTimeMs + minimumSentenceDurationMs
+        val maximum = sentences.getOrNull(index + 1)?.startTimeMs
+            ?: timelineDurationMs
+        return if (minimum > maximum) null else minimum..maximum
+    }
 }

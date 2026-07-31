@@ -41,4 +41,11 @@ class SentenceTimingPolicyTest {
         assertEquals(100L, SentenceTimingPolicy.previousRestartThresholdMs(200L))
         assertEquals(300L, SentenceTimingPolicy.previousRestartThresholdMs(2_000L))
     }
+
+    @Test
+    fun boundarySnapTolerance_scalesWithZoomAndRemainsBounded() {
+        assertEquals(40L, SentenceTimingPolicy.boundarySnapToleranceMs(500L))
+        assertEquals(150L, SentenceTimingPolicy.boundarySnapToleranceMs(10_000L))
+        assertEquals(250L, SentenceTimingPolicy.boundarySnapToleranceMs(60_000L))
+    }
 }

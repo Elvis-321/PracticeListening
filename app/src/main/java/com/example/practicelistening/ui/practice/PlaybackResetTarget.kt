@@ -40,22 +40,24 @@ internal sealed interface PlaybackResetTarget {
         }
     }
 
-    data class MovedRightSentence(
-        val leftSentenceId: Long,
-        val rightSentenceId: Long,
+    data class MovedSentenceBoundary(
+        val endingSentenceId: Long?,
+        val startingSentenceId: Long?,
         val boundaryTimeMs: Long
     ) : PlaybackResetTarget {
         override fun resolve(sentences: List<Sentence>): Sentence? {
-            val leftIndex = sentences.indexOfFirst { it.id == leftSentenceId }
-            if (leftIndex !in 0 until sentences.lastIndex) return null
-
-            val left = sentences[leftIndex]
-            val right = sentences[leftIndex + 1]
-            return right.takeIf {
-                it.id == rightSentenceId &&
-                    left.endTimeMs == boundaryTimeMs &&
-                    it.startTimeMs == boundaryTimeMs
+            if (endingSentenceId == null && startingSentenceId == null) return null
+            val endingSentence = endingSentenceId?.let { sentenceId ->
+                sentences.firstOrNull { it.id == sentenceId }
+                    ?.takeIf { it.endTimeMs == boundaryTimeMs }
+                    ?: return null
             }
+            val startingSentence = startingSentenceId?.let { sentenceId ->
+                sentences.firstOrNull { it.id == sentenceId }
+                    ?.takeIf { it.startTimeMs == boundaryTimeMs }
+                    ?: return null
+            }
+            return startingSentence ?: endingSentence
         }
     }
 }

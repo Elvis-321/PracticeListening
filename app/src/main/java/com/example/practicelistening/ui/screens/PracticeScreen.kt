@@ -68,6 +68,7 @@ import com.example.practicelistening.ui.components.TimedSentenceItem
 import com.example.practicelistening.ui.components.SentenceEditorDialog
 import com.example.waveform.InteractiveWaveform
 import com.example.waveform.WaveformMarker
+import com.example.waveform.WaveformBoundaryRole
 import com.example.waveform.WaveformCoordinates
 import com.example.waveform.WaveformMarkerType
 import com.example.waveform.WaveformRegion
@@ -78,6 +79,7 @@ import com.example.practicelistening.ui.practice.PracticeMode
 import com.example.practicelistening.ui.practice.PracticeLevel
 import com.example.practicelistening.ui.practice.PracticeUiState
 import com.example.practicelistening.ui.practice.SentenceFilter
+import com.example.practicelistening.ui.practice.SentenceBoundaryMarkers
 import com.example.practicelistening.ui.practice.WaveformMarkerSelection
 import com.example.practicelistening.ui.practice.formatPracticeTimestamp
 import com.example.practicelistening.ui.practice.WaveformViewport
@@ -253,6 +255,9 @@ fun PracticeScreen(
         WaveformMarkerSelection.SentenceBoundary).takeIf {
         state.practiceLevel == PracticeLevel.Sentence
     }
+    val normalizedSelectedBoundary = selectedBoundary?.let {
+        SentenceBoundaryMarkers.normalize(it, state.sentences)
+    }
     val shouldShowPlaybackCursor = state.isPrepared && selectedBoundary == null
     val intervalMarkers = waveformTimelineItems
         .flatMap { item -> listOf(item.startTimeMs, item.endTimeMs) }
@@ -319,37 +324,47 @@ fun PracticeScreen(
                 item.id == state.activeSentenceId
         )
     }
+    val sentenceBoundarySelections = if (
+        state.practiceLevel == PracticeLevel.Sentence
+    ) {
+        SentenceBoundaryMarkers.selections(state.sentences)
+    } else {
+        emptyList()
+    }
     val markerSelections = buildMap<String, WaveformMarkerSelection> {
         if (state.practiceLevel == PracticeLevel.Sentence) {
-            state.sentences.zipWithNext().forEach { (leftSentence, rightSentence) ->
-                val marker = WaveformMarkerSelection.SentenceBoundary(
-                    leftSentenceId = leftSentence.id,
-                    rightSentenceId = rightSentence.id
-                )
-                put(boundaryMarkerId(leftSentence.id, rightSentence.id), marker)
+            sentenceBoundarySelections.forEach { marker ->
+                put(SentenceBoundaryMarkers.markerId(marker), marker)
             }
         }
         put(PLAYBACK_CURSOR_MARKER_ID, WaveformMarkerSelection.PlaybackCursor)
     }
     val interactiveMarkers = buildList {
         if (state.practiceLevel == PracticeLevel.Sentence) {
-            state.sentences.zipWithNext().forEach { (leftSentence, rightSentence) ->
+            sentenceBoundarySelections.forEach { selection ->
+                val boundaryTimeMs = SentenceBoundaryMarkers.timeMs(
+                    selection,
+                    state.sentences
+                ) ?: return@forEach
                 val progress = WaveformCoordinates.progressForTime(
-                    timeMs = leftSentence.endTimeMs,
+                    timeMs = boundaryTimeMs,
                     windowStartMs = windowStartMs,
                     windowDurationMs = visibleWindowDurationMs
                 )
                 if (progress in 0f..1f) {
-                    val selection = WaveformMarkerSelection.SentenceBoundary(
-                        leftSentenceId = leftSentence.id,
-                        rightSentenceId = rightSentence.id
-                    )
                     add(
                         WaveformMarker(
-                            id = boundaryMarkerId(leftSentence.id, rightSentence.id),
+                            id = SentenceBoundaryMarkers.markerId(selection),
                             progress = progress,
                             type = WaveformMarkerType.Boundary,
-                            isSelected = state.selectedWaveformMarker == selection
+                            isSelected = normalizedSelectedBoundary == selection,
+                            boundaryRole = when {
+                                selection.isShared -> WaveformBoundaryRole.Shared
+                                selection.endingSentenceId != null -> {
+                                    WaveformBoundaryRole.End
+                                }
+                                else -> WaveformBoundaryRole.Start
+                            }
                         )
                     )
                 }
@@ -487,11 +502,9 @@ fun PracticeScreen(
                         sentenceRegionContextMenu = null
                         val boundary = markerSelections[markerId] as?
                             WaveformMarkerSelection.SentenceBoundary
-                        if (boundary != null) {
-                            if (state.selectedWaveformMarker == boundary) {
-                                boundaryContextMenu = boundary
-                            } else {
-                                boundaryContextMenu = null
+                        if (boundary?.isShared == true) {
+                            boundaryContextMenu = boundary
+                            if (state.selectedWaveformMarker != boundary) {
                                 onAction(
                                     PracticeAction.SelectWaveformMarker(boundary)
                                 )
@@ -537,10 +550,10 @@ fun PracticeScreen(
                 )
 
                 boundaryContextMenu?.let { boundary ->
-                    val boundaryTimeMs = state.sentences
-                        .firstOrNull { it.id == boundary.leftSentenceId }
-                        ?.endTimeMs
-                        ?: return@let
+                    val boundaryTimeMs = SentenceBoundaryMarkers.timeMs(
+                        boundary,
+                        state.sentences
+                    ) ?: return@let
                     val progress = WaveformCoordinates.progressForTime(
                         timeMs = boundaryTimeMs,
                         windowStartMs = windowStartMs,
@@ -561,6 +574,17 @@ fun PracticeScreen(
                                 expanded = true,
                                 onDismissRequest = { boundaryContextMenu = null }
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text("Separar") },
+                                    onClick = {
+                                        onAction(
+                                            PracticeAction.SeparateSentenceBoundary(
+                                                boundary
+                                            )
+                                        )
+                                        boundaryContextMenu = null
+                                    }
+                                )
                                 DropdownMenuItem(
                                     text = { Text("Eliminar") },
                                     onClick = {
@@ -771,8 +795,12 @@ fun PracticeScreen(
                     onClick = {
                         onAction(
                             PracticeAction.DeleteSentenceBoundary(
-                                leftSentenceId = boundary.leftSentenceId,
-                                rightSentenceId = boundary.rightSentenceId
+                                leftSentenceId = requireNotNull(
+                                    boundary.endingSentenceId
+                                ),
+                                rightSentenceId = requireNotNull(
+                                    boundary.startingSentenceId
+                                )
                             )
                         )
                         boundaryPendingDeletion = null
@@ -1189,10 +1217,6 @@ private val PracticeMode.color: Color
         PracticeMode.Edit -> AppSemanticColors.EditMode
         PracticeMode.Practice -> AppSemanticColors.PracticeMode
     }
-
-private fun boundaryMarkerId(leftSentenceId: Long, rightSentenceId: Long): String {
-    return "boundary:$leftSentenceId:$rightSentenceId"
-}
 
 private fun timelineRegionId(level: PracticeLevel, itemId: Long): String {
     return "${level.name}:$itemId"

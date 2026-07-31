@@ -35,12 +35,19 @@ data class WaveformMarker(
     val id: String,
     val progress: Float,
     val type: WaveformMarkerType,
-    val isSelected: Boolean
+    val isSelected: Boolean,
+    val boundaryRole: WaveformBoundaryRole = WaveformBoundaryRole.Shared
 )
 
 enum class WaveformMarkerType {
     Cursor,
     Boundary
+}
+
+enum class WaveformBoundaryRole {
+    Start,
+    End,
+    Shared
 }
 
 data class WaveformRegion(
@@ -144,7 +151,7 @@ fun InteractiveWaveform(
                             pointerY = down.position.y,
                             canvasWidth = size.width.toFloat(),
                             horizontalHitRadius = hitRadiusPx,
-                            activationHeight = INTERVAL_SELECTION_HEIGHT_DP.dp.toPx()
+                            activationHeight = size.height.toFloat()
                         )
                         val selectedCandidateIndex = markerCandidates.indexOfFirst {
                             it.isSelected
@@ -154,9 +161,16 @@ fun InteractiveWaveform(
                         val isInsideSelectedTriangleTouchArea =
                             selectedMarkerAtGestureStart?.let { marker ->
                                 val markerX = size.width * marker.progress
-                                abs(down.position.x - markerX) <=
-                                    TRIANGLE_TOUCH_WIDTH_DP.dp.toPx() / 2f &&
-                                    down.position.y <= TRIANGLE_TOUCH_HEIGHT_DP.dp.toPx()
+                                val isInsideHorizontalTouchArea =
+                                    abs(down.position.x - markerX) <=
+                                        TRIANGLE_TOUCH_WIDTH_DP.dp.toPx() / 2f
+                                isInsideHorizontalTouchArea && when (marker.type) {
+                                    WaveformMarkerType.Cursor -> {
+                                        down.position.y <=
+                                            TRIANGLE_TOUCH_HEIGHT_DP.dp.toPx()
+                                    }
+                                    WaveformMarkerType.Boundary -> true
+                                }
                             } == true
                         var draggedMarker = selectedMarkerAtGestureStart
                             .takeIf { isInsideSelectedTriangleTouchArea }
@@ -529,17 +543,72 @@ fun InteractiveWaveform(
                 }
             }
 
-            interactiveMarkers.firstOrNull { it.isSelected }?.let { marker ->
+            interactiveMarkers
+                .filter { it.type == WaveformMarkerType.Boundary }
+                .forEach { marker ->
+                    val markerX = (
+                        size.width * marker.progress.coerceIn(0f, 1f)
+                    ).coerceIn(
+                        markerFrameInset,
+                        (size.width - markerFrameInset).coerceAtLeast(markerFrameInset)
+                    )
+                    val markerColor = intervalColor.copy(
+                        alpha = if (marker.isSelected) 1f else 0.9f
+                    )
+                    drawLine(
+                        color = markerColor,
+                        start = Offset(markerX, markerTop),
+                        end = Offset(markerX, markerBottom),
+                        strokeWidth = if (marker.isSelected) 3.dp.toPx() else 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+
+                    val triangleWidth = if (marker.isSelected) 9.dp.toPx() else 7.dp.toPx()
+                    val triangleHalfHeight = if (marker.isSelected) {
+                        6.dp.toPx()
+                    } else {
+                        5.dp.toPx()
+                    }
+                    if (
+                        marker.boundaryRole == WaveformBoundaryRole.End ||
+                        marker.boundaryRole == WaveformBoundaryRole.Shared
+                    ) {
+                        drawPath(
+                            path = Path().apply {
+                                moveTo(markerX - triangleWidth, centerY)
+                                lineTo(markerX, centerY - triangleHalfHeight)
+                                lineTo(markerX, centerY + triangleHalfHeight)
+                                close()
+                            },
+                            color = markerColor
+                        )
+                    }
+                    if (
+                        marker.boundaryRole == WaveformBoundaryRole.Start ||
+                        marker.boundaryRole == WaveformBoundaryRole.Shared
+                    ) {
+                        drawPath(
+                            path = Path().apply {
+                                moveTo(markerX + triangleWidth, centerY)
+                                lineTo(markerX, centerY - triangleHalfHeight)
+                                lineTo(markerX, centerY + triangleHalfHeight)
+                                close()
+                            },
+                            color = markerColor
+                        )
+                    }
+                }
+
+            interactiveMarkers.firstOrNull {
+                it.isSelected && it.type == WaveformMarkerType.Cursor
+            }?.let { marker ->
                 val markerX = (
                     size.width * marker.progress.coerceIn(0f, 1f)
                 ).coerceIn(
                     markerFrameInset,
                     (size.width - markerFrameInset).coerceAtLeast(markerFrameInset)
                 )
-                val markerBaseColor = when (marker.type) {
-                    WaveformMarkerType.Cursor -> color
-                    WaveformMarkerType.Boundary -> intervalColor
-                }
+                val markerBaseColor = color
                 val halfTriangleWidth = 9.dp.toPx()
                 val triangleHeight = 15.dp.toPx()
                 val triangleLeft = (markerX - halfTriangleWidth).coerceIn(
@@ -556,12 +625,6 @@ fun InteractiveWaveform(
                     lineTo(triangleRight, markerTop)
                     lineTo(markerX, markerTop + triangleHeight)
                     close()
-                }
-                if (marker.type == WaveformMarkerType.Boundary) {
-                    drawPath(
-                        path = trianglePath,
-                        color = markerBaseColor
-                    )
                 }
                 drawPath(
                     path = trianglePath,
@@ -677,7 +740,6 @@ private const val MARKER_FRAME_INSET_DP = 3f
 private const val MARKER_HIT_RADIUS_DP = 16.5f
 private const val TRIANGLE_TOUCH_WIDTH_DP = 33
 private const val TRIANGLE_TOUCH_HEIGHT_DP = 30
-private const val INTERVAL_SELECTION_HEIGHT_DP = 30
 private const val DRAG_DEAD_ZONE_DP = 1.5f
 private const val CURSOR_INTERVAL_OVERLAP_TOLERANCE_DP = 1.5f
 private const val RULER_MINOR_DIVISIONS = 5L

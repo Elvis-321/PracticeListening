@@ -52,6 +52,24 @@ class PracticeRepository(
         )
     }
 
+    suspend fun moveSentenceEnd(sentenceId: Long, timeMs: Long): Boolean {
+        return dao.moveSentenceEnd(
+            sentenceId = sentenceId,
+            requestedTimeMs = timeMs,
+            minimumSentenceDurationMs =
+                SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS
+        )
+    }
+
+    suspend fun moveSentenceStart(sentenceId: Long, timeMs: Long): Boolean {
+        return dao.moveSentenceStart(
+            sentenceId = sentenceId,
+            requestedTimeMs = timeMs,
+            minimumSentenceDurationMs =
+                SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS
+        )
+    }
+
     suspend fun mergeSentenceBoundary(
         leftSentenceId: Long,
         rightSentenceId: Long

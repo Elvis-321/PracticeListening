@@ -20,6 +20,9 @@ interface ListeningContentDao {
     @Query("SELECT * FROM listening_contents WHERE id = :contentId LIMIT 1")
     fun observeContent(contentId: Long): Flow<ListeningContentEntity?>
 
+    @Query("SELECT * FROM listening_contents WHERE id = :contentId LIMIT 1")
+    suspend fun getContent(contentId: Long): ListeningContentEntity?
+
     @Query("SELECT * FROM sentences WHERE contentId = :contentId ORDER BY position")
     fun observeSentences(contentId: Long): Flow<List<SentenceEntity>>
 
@@ -253,6 +256,78 @@ interface ListeningContentDao {
         rightEdgePhrase?.let {
             updatePhrase(it.copy(startTimeMs = boundaryTimeMs))
         }
+        return true
+    }
+
+    @Transaction
+    suspend fun moveSentenceEnd(
+        sentenceId: Long,
+        requestedTimeMs: Long,
+        minimumSentenceDurationMs: Long
+    ): Boolean {
+        val sentence = getSentence(sentenceId) ?: return false
+        val content = getContent(sentence.contentId) ?: return false
+        val sentences = getSentences(sentence.contentId)
+        val sentenceIndex = sentences.indexOfFirst { it.id == sentence.id }
+        if (sentenceIndex < 0) return false
+
+        val minimumTime = sentence.startTimeMs + minimumSentenceDurationMs
+        val maximumTime = sentences.getOrNull(sentenceIndex + 1)?.startTimeMs
+            ?: content.durationMs
+        if (minimumTime > maximumTime) return false
+        val boundaryTimeMs = requestedTimeMs.coerceIn(minimumTime, maximumTime)
+
+        val phrases = getPhrases(sentence.id)
+        val edgePhrase = phrases.lastOrNull()
+        val wouldCrossPhrase = edgePhrase != null && (
+            boundaryTimeMs <= edgePhrase.startTimeMs ||
+                phrases.dropLast(1).any { it.endTimeMs > boundaryTimeMs }
+            )
+        if (wouldCrossPhrase) return false
+        if (
+            edgePhrase != null &&
+            getWords(edgePhrase.id).any { it.endTimeMs > boundaryTimeMs }
+        ) {
+            return false
+        }
+
+        updateSentenceEndValue(sentence.id, boundaryTimeMs)
+        edgePhrase?.let { updatePhrase(it.copy(endTimeMs = boundaryTimeMs)) }
+        return true
+    }
+
+    @Transaction
+    suspend fun moveSentenceStart(
+        sentenceId: Long,
+        requestedTimeMs: Long,
+        minimumSentenceDurationMs: Long
+    ): Boolean {
+        val sentence = getSentence(sentenceId) ?: return false
+        val sentences = getSentences(sentence.contentId)
+        val sentenceIndex = sentences.indexOfFirst { it.id == sentence.id }
+        if (sentenceIndex < 0) return false
+
+        val minimumTime = sentences.getOrNull(sentenceIndex - 1)?.endTimeMs ?: 0L
+        val maximumTime = sentence.endTimeMs - minimumSentenceDurationMs
+        if (minimumTime > maximumTime) return false
+        val boundaryTimeMs = requestedTimeMs.coerceIn(minimumTime, maximumTime)
+
+        val phrases = getPhrases(sentence.id)
+        val edgePhrase = phrases.firstOrNull()
+        val wouldCrossPhrase = edgePhrase != null && (
+            boundaryTimeMs >= edgePhrase.endTimeMs ||
+                phrases.drop(1).any { it.startTimeMs < boundaryTimeMs }
+            )
+        if (wouldCrossPhrase) return false
+        if (
+            edgePhrase != null &&
+            getWords(edgePhrase.id).any { it.startTimeMs < boundaryTimeMs }
+        ) {
+            return false
+        }
+
+        updateSentenceStartValue(sentence.id, boundaryTimeMs)
+        edgePhrase?.let { updatePhrase(it.copy(startTimeMs = boundaryTimeMs)) }
         return true
     }
 

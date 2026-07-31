@@ -33,6 +33,7 @@ data class PracticeUiState(
     val waveformWindowStartMs: Long = 0L,
     val selectedWaveformMarker: WaveformMarkerSelection? = null,
     val isDraggingWaveformMarker: Boolean = false,
+    val isSentenceBoundarySeparationArmed: Boolean = false,
     val isTimelineMutationPending: Boolean = false,
     val errorMessage: String? = null,
     val userMessage: String? = null
@@ -109,9 +110,21 @@ sealed interface WaveformMarkerSelection {
     data object PlaybackCursor : WaveformMarkerSelection
 
     data class SentenceBoundary(
-        val leftSentenceId: Long,
-        val rightSentenceId: Long
-    ) : WaveformMarkerSelection
+        val endingSentenceId: Long? = null,
+        val startingSentenceId: Long? = null
+    ) : WaveformMarkerSelection {
+        init {
+            require(endingSentenceId != null || startingSentenceId != null) {
+                "A sentence boundary must contain at least one role"
+            }
+        }
+
+        val isShared: Boolean
+            get() = endingSentenceId != null && startingSentenceId != null
+
+        val focusSentenceId: Long
+            get() = startingSentenceId ?: requireNotNull(endingSentenceId)
+    }
 }
 
 const val DEFAULT_WAVEFORM_WINDOW_MS = 10_000L

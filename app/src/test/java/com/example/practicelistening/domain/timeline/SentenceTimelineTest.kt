@@ -226,6 +226,32 @@ class SentenceTimelineTest {
         )
     }
 
+    @Test
+    fun independentBoundaryBounds_preserveTheGapBetweenSentences() {
+        val separated = listOf(
+            sentence(1L, 0L, 900L, 0),
+            sentence(2L, 1_200L, 2_500L, 1)
+        )
+
+        assertEquals(
+            100L..1_200L,
+            SentenceTimeline.endBoundaryBounds(
+                sentences = separated,
+                sentenceId = 1L,
+                timelineDurationMs = 3_000L,
+                minimumSentenceDurationMs = 100L
+            )
+        )
+        assertEquals(
+            900L..2_400L,
+            SentenceTimeline.startBoundaryBounds(
+                sentences = separated,
+                sentenceId = 2L,
+                minimumSentenceDurationMs = 100L
+            )
+        )
+    }
+
     private fun sentence(
         id: Long,
         start: Long,

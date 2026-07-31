@@ -21,6 +21,9 @@ sealed interface PracticeAction {
         val leftSentenceId: Long,
         val rightSentenceId: Long
     ) : PracticeAction
+    data class SeparateSentenceBoundary(
+        val boundary: WaveformMarkerSelection.SentenceBoundary
+    ) : PracticeAction
     data object ConsumeUserMessage : PracticeAction
     data class ChangeSentenceFilter(
         val filter: SentenceFilter

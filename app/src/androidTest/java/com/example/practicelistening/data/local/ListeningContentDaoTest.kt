@@ -337,6 +337,58 @@ class ListeningContentDaoTest {
     }
 
     @Test
+    fun moveSentenceEnd_separatesItFromTheNextSentenceStart() = runBlocking {
+        val contentId = dao.insertContent(
+            ListeningContentEntity(
+                title = "Prueba",
+                mediaUri = "file:///test.mp3",
+                mediaType = "AUDIO",
+                durationMs = 2_000L
+            )
+        )
+        val leftId = dao.insertSentence(
+            sentence(contentId, "Left", "", false, 0L, 1_000L, 0)
+        )
+        val rightId = dao.insertSentence(
+            sentence(contentId, "Right", "", false, 1_000L, 2_000L, 1)
+        )
+        dao.insertPhrase(phrase(leftId, "Left", 0L, 1_000L, 0))
+        dao.insertPhrase(phrase(rightId, "Right", 1_000L, 2_000L, 0))
+
+        assertTrue(dao.moveSentenceEnd(leftId, 800L, 100L))
+
+        assertEquals(800L, dao.getSentence(leftId)?.endTimeMs)
+        assertEquals(1_000L, dao.getSentence(rightId)?.startTimeMs)
+        assertEquals(800L, dao.getPhrases(leftId).single().endTimeMs)
+    }
+
+    @Test
+    fun moveSentenceStart_separatesItFromThePreviousSentenceEnd() = runBlocking {
+        val contentId = dao.insertContent(
+            ListeningContentEntity(
+                title = "Prueba",
+                mediaUri = "file:///test.mp3",
+                mediaType = "AUDIO",
+                durationMs = 2_000L
+            )
+        )
+        val leftId = dao.insertSentence(
+            sentence(contentId, "Left", "", false, 0L, 1_000L, 0)
+        )
+        val rightId = dao.insertSentence(
+            sentence(contentId, "Right", "", false, 1_000L, 2_000L, 1)
+        )
+        dao.insertPhrase(phrase(leftId, "Left", 0L, 1_000L, 0))
+        dao.insertPhrase(phrase(rightId, "Right", 1_000L, 2_000L, 0))
+
+        assertTrue(dao.moveSentenceStart(rightId, 1_200L, 100L))
+
+        assertEquals(1_000L, dao.getSentence(leftId)?.endTimeMs)
+        assertEquals(1_200L, dao.getSentence(rightId)?.startTimeMs)
+        assertEquals(1_200L, dao.getPhrases(rightId).single().startTimeMs)
+    }
+
+    @Test
     fun insertNormalizedContent_insertsSentencesPhrasesAndWordsAtomically() = runBlocking {
         val contentId = dao.insertNormalizedContent(
             content = ListeningContentEntity(

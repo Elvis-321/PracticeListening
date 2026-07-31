@@ -6,6 +6,8 @@ package com.example.practicelistening.domain.timeline
 object SentenceTimingPolicy {
     const val MINIMUM_SENTENCE_DURATION_MS = 100L
     private const val MAXIMUM_PREVIOUS_RESTART_THRESHOLD_MS = 300L
+    private const val MINIMUM_BOUNDARY_SNAP_TOLERANCE_MS = 40L
+    private const val MAXIMUM_BOUNDARY_SNAP_TOLERANCE_MS = 250L
 
     fun canSplit(
         sentenceStartMs: Long,
@@ -23,6 +25,13 @@ object SentenceTimingPolicy {
         return minOf(
             MAXIMUM_PREVIOUS_RESTART_THRESHOLD_MS,
             (sentenceDurationMs / 2L).coerceAtLeast(1L)
+        )
+    }
+
+    fun boundarySnapToleranceMs(visibleWindowDurationMs: Long): Long {
+        return (visibleWindowDurationMs * 15L / 1_000L).coerceIn(
+            MINIMUM_BOUNDARY_SNAP_TOLERANCE_MS,
+            MAXIMUM_BOUNDARY_SNAP_TOLERANCE_MS
         )
     }
 }
