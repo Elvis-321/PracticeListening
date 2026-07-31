@@ -9,8 +9,10 @@ sealed interface PracticeAction {
     data object NextSentenceAndPlay : PracticeAction
     data class PlaySentence(val sentenceId: Long) : PracticeAction
     data class PlayPhrase(val phraseId: Long) : PracticeAction
+    data class PlayWord(val wordId: Long) : PracticeAction
     data class SelectSentenceFromWaveform(val sentenceId: Long) : PracticeAction
     data class SelectPhraseFromWaveform(val phraseId: Long) : PracticeAction
+    data class SelectWordFromWaveform(val wordId: Long) : PracticeAction
     data class ChangePracticeLevel(val level: PracticeLevel) : PracticeAction
     data object PreviousParentSentence : PracticeAction
     data object NextParentSentence : PracticeAction
@@ -23,6 +25,9 @@ sealed interface PracticeAction {
     ) : PracticeAction
     data class SeparateSentenceBoundary(
         val boundary: WaveformMarkerSelection.SentenceBoundary
+    ) : PracticeAction
+    data class SeparateWordBoundary(
+        val boundary: WaveformMarkerSelection.WordBoundary
     ) : PracticeAction
     data object ConsumeUserMessage : PracticeAction
     data class ChangeSentenceFilter(

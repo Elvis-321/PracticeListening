@@ -266,6 +266,48 @@ class ListeningContentDaoTest {
     }
 
     @Test
+    fun observeWords_returnsOnlySelectedContentInHierarchyOrder() = runBlocking {
+        val selectedContentId = dao.insertContent(
+            ListeningContentEntity(
+                title = "Seleccionado",
+                mediaUri = "file:///selected.mp3",
+                mediaType = "AUDIO",
+                durationMs = 2_000L
+            )
+        )
+        val otherContentId = dao.insertContent(
+            ListeningContentEntity(
+                title = "Otro",
+                mediaUri = "file:///other.mp3",
+                mediaType = "AUDIO",
+                durationMs = 1_000L
+            )
+        )
+        val sentenceId = dao.insertSentence(
+            sentence(selectedContentId, "One two", "", false, 0L, 2_000L, 0)
+        )
+        val otherSentenceId = dao.insertSentence(
+            sentence(otherContentId, "Other", "", false, 0L, 1_000L, 0)
+        )
+        val phraseId = dao.insertPhrase(phrase(sentenceId, "One two", 0L, 2_000L, 0))
+        val otherPhraseId = dao.insertPhrase(
+            phrase(otherSentenceId, "Other", 0L, 1_000L, 0)
+        )
+        dao.insertWords(
+            listOf(
+                word(phraseId, "two", 1_000L, 1_800L, 1),
+                word(phraseId, "one", 100L, 800L, 0),
+                word(otherPhraseId, "other", 0L, 900L, 0)
+            )
+        )
+
+        val observed = dao.observeWords(selectedContentId).first()
+
+        assertEquals(listOf("one", "two"), observed.map { it.transcriptionText })
+        assertTrue(observed.none { it.phraseId == otherPhraseId })
+    }
+
+    @Test
     fun splitSentence_distributesWordsBetweenResultingPhrases() = runBlocking {
         val contentId = dao.insertContent(
             ListeningContentEntity(
@@ -386,6 +428,45 @@ class ListeningContentDaoTest {
         assertEquals(1_000L, dao.getSentence(leftId)?.endTimeMs)
         assertEquals(1_200L, dao.getSentence(rightId)?.startTimeMs)
         assertEquals(1_200L, dao.getPhrases(rightId).single().startTimeMs)
+    }
+
+    @Test
+    fun wordBoundaries_canSeparateMoveAndJoinAgain() = runBlocking {
+        val contentId = dao.insertContent(
+            ListeningContentEntity(
+                title = "Prueba",
+                mediaUri = "file:///test.mp3",
+                mediaType = "AUDIO",
+                durationMs = 1_000L
+            )
+        )
+        val sentenceId = dao.insertSentence(
+            sentence(contentId, "One two", "", false, 0L, 1_000L, 0)
+        )
+        val phraseId = dao.insertPhrase(
+            phrase(sentenceId, "One two", 0L, 1_000L, 0)
+        )
+        dao.insertWords(
+            listOf(
+                word(phraseId, "one", 0L, 500L, 0),
+                word(phraseId, "two", 500L, 1_000L, 1)
+            )
+        )
+        val initialWords = dao.getWords(phraseId)
+        val leftId = initialWords[0].id
+        val rightId = initialWords[1].id
+
+        assertTrue(dao.moveWordEnd(leftId, 400L, 20L))
+        assertEquals(400L, dao.getWord(leftId)?.endTimeMs)
+        assertEquals(500L, dao.getWord(rightId)?.startTimeMs)
+
+        assertTrue(dao.moveWordStart(rightId, 600L, 20L))
+        assertEquals(400L, dao.getWord(leftId)?.endTimeMs)
+        assertEquals(600L, dao.getWord(rightId)?.startTimeMs)
+
+        assertTrue(dao.moveWordBoundary(leftId, rightId, 550L, 20L))
+        assertEquals(550L, dao.getWord(leftId)?.endTimeMs)
+        assertEquals(550L, dao.getWord(rightId)?.startTimeMs)
     }
 
     @Test

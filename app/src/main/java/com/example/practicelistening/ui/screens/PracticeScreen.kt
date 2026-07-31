@@ -81,6 +81,7 @@ import com.example.practicelistening.ui.practice.PracticeUiState
 import com.example.practicelistening.ui.practice.SentenceFilter
 import com.example.practicelistening.ui.practice.SentenceBoundaryMarkers
 import com.example.practicelistening.ui.practice.WaveformMarkerSelection
+import com.example.practicelistening.ui.practice.WordBoundaryMarkers
 import com.example.practicelistening.ui.practice.formatPracticeTimestamp
 import com.example.practicelistening.ui.practice.WaveformViewport
 import com.example.practicelistening.ui.theme.AppSpacing
@@ -103,6 +104,9 @@ fun PracticeScreen(
     var resumeMainPlaybackAfterEditor by remember { mutableStateOf(false) }
     var boundaryContextMenu by remember {
         mutableStateOf<WaveformMarkerSelection.SentenceBoundary?>(null)
+    }
+    var wordBoundaryContextMenu by remember {
+        mutableStateOf<WaveformMarkerSelection.WordBoundary?>(null)
     }
     var boundaryPendingDeletion by remember {
         mutableStateOf<WaveformMarkerSelection.SentenceBoundary?>(null)
@@ -132,12 +136,21 @@ fun PracticeScreen(
                 isHighlighted = false
             )
         }
-        else -> emptyList()
+        PracticeLevel.Word -> state.activePhraseWords.map { word ->
+            PracticeTimelineItemUi(
+                id = word.id,
+                startTimeMs = word.startTimeMs,
+                endTimeMs = word.endTimeMs,
+                transcription = word.transcriptionText,
+                translation = "",
+                isHighlighted = false
+            )
+        }
     }
     val activeTimelineItemId = when (state.practiceLevel) {
         PracticeLevel.Sentence -> state.activeSentenceId
         PracticeLevel.Phrase -> state.activePhraseId
-        else -> null
+        PracticeLevel.Word -> state.activeWordId
     }
     val activeTimelineItemIndex = visibleTimelineItems.indexOfFirst {
         it.id == activeTimelineItemId
@@ -165,8 +178,15 @@ fun PracticeScreen(
     LaunchedEffect(state.practiceMode) {
         if (state.practiceMode == PracticeMode.Practice) {
             boundaryContextMenu = null
+            wordBoundaryContextMenu = null
             sentenceRegionContextMenu = null
         }
+    }
+
+    LaunchedEffect(state.practiceLevel) {
+        boundaryContextMenu = null
+        wordBoundaryContextMenu = null
+        sentenceRegionContextMenu = null
     }
 
     LaunchedEffect(state.userMessage) {
@@ -249,7 +269,7 @@ fun PracticeScreen(
             )
         }
         PracticeLevel.Phrase -> visibleTimelineItems
-        else -> emptyList()
+        PracticeLevel.Word -> visibleTimelineItems
     }
     val selectedBoundary = (state.selectedWaveformMarker as?
         WaveformMarkerSelection.SentenceBoundary).takeIf {
@@ -258,7 +278,15 @@ fun PracticeScreen(
     val normalizedSelectedBoundary = selectedBoundary?.let {
         SentenceBoundaryMarkers.normalize(it, state.sentences)
     }
-    val shouldShowPlaybackCursor = state.isPrepared && selectedBoundary == null
+    val selectedWordBoundary = (state.selectedWaveformMarker as?
+        WaveformMarkerSelection.WordBoundary).takeIf {
+        state.practiceLevel == PracticeLevel.Word
+    }
+    val normalizedSelectedWordBoundary = selectedWordBoundary?.let {
+        WordBoundaryMarkers.normalize(it, state.activePhraseWords)
+    }
+    val shouldShowPlaybackCursor = state.isPrepared &&
+        selectedBoundary == null && selectedWordBoundary == null
     val intervalMarkers = waveformTimelineItems
         .flatMap { item -> listOf(item.startTimeMs, item.endTimeMs) }
         .distinct()
@@ -331,10 +359,20 @@ fun PracticeScreen(
     } else {
         emptyList()
     }
+    val wordBoundarySelections = if (state.practiceLevel == PracticeLevel.Word) {
+        WordBoundaryMarkers.selections(state.activePhraseWords)
+    } else {
+        emptyList()
+    }
     val markerSelections = buildMap<String, WaveformMarkerSelection> {
         if (state.practiceLevel == PracticeLevel.Sentence) {
             sentenceBoundarySelections.forEach { marker ->
                 put(SentenceBoundaryMarkers.markerId(marker), marker)
+            }
+        }
+        if (state.practiceLevel == PracticeLevel.Word) {
+            wordBoundarySelections.forEach { marker ->
+                put(WordBoundaryMarkers.markerId(marker), marker)
             }
         }
         put(PLAYBACK_CURSOR_MARKER_ID, WaveformMarkerSelection.PlaybackCursor)
@@ -363,6 +401,34 @@ fun PracticeScreen(
                                 selection.endingSentenceId != null -> {
                                     WaveformBoundaryRole.End
                                 }
+                                else -> WaveformBoundaryRole.Start
+                            }
+                        )
+                    )
+                }
+            }
+        }
+        if (state.practiceLevel == PracticeLevel.Word) {
+            wordBoundarySelections.forEach { selection ->
+                val boundaryTimeMs = WordBoundaryMarkers.timeMs(
+                    selection,
+                    state.activePhraseWords
+                ) ?: return@forEach
+                val progress = WaveformCoordinates.progressForTime(
+                    timeMs = boundaryTimeMs,
+                    windowStartMs = windowStartMs,
+                    windowDurationMs = visibleWindowDurationMs
+                )
+                if (progress in 0f..1f) {
+                    add(
+                        WaveformMarker(
+                            id = WordBoundaryMarkers.markerId(selection),
+                            progress = progress,
+                            type = WaveformMarkerType.Boundary,
+                            isSelected = normalizedSelectedWordBoundary == selection,
+                            boundaryRole = when {
+                                selection.isShared -> WaveformBoundaryRole.Shared
+                                selection.endingWordId != null -> WaveformBoundaryRole.End
                                 else -> WaveformBoundaryRole.Start
                             }
                         )
@@ -414,7 +480,7 @@ fun PracticeScreen(
                 Row {
                     ParentNavigationButton(
                         direction = ParentNavigationDirection.Previous,
-                        enabled = state.practiceLevel == PracticeLevel.Phrase &&
+                        enabled = state.practiceLevel != PracticeLevel.Sentence &&
                             state.canNavigatePreviousParent,
                         onClick = {
                             onAction(PracticeAction.PreviousParentSentence)
@@ -422,7 +488,7 @@ fun PracticeScreen(
                     )
                     ParentNavigationButton(
                         direction = ParentNavigationDirection.Next,
-                        enabled = state.practiceLevel == PracticeLevel.Phrase &&
+                        enabled = state.practiceLevel != PracticeLevel.Sentence &&
                             state.canNavigateNextParent,
                         onClick = {
                             onAction(PracticeAction.NextParentSentence)
@@ -475,6 +541,7 @@ fun PracticeScreen(
                     interactiveMarkers = interactiveMarkers,
                     onZoomChange = { zoomChange ->
                         boundaryContextMenu = null
+                        wordBoundaryContextMenu = null
                         sentenceRegionContextMenu = null
                         onAction(
                             PracticeAction.ChangeWaveformZoom(
@@ -486,6 +553,7 @@ fun PracticeScreen(
                     },
                     onPan = { pointerDeltaFraction ->
                         boundaryContextMenu = null
+                        wordBoundaryContextMenu = null
                         sentenceRegionContextMenu = null
                         onAction(
                             PracticeAction.PanWaveform(pointerDeltaFraction)
@@ -493,6 +561,7 @@ fun PracticeScreen(
                     },
                     onMarkerSelected = { markerId ->
                         boundaryContextMenu = null
+                        wordBoundaryContextMenu = null
                         sentenceRegionContextMenu = null
                         markerSelections[markerId]?.let { marker ->
                             onAction(PracticeAction.SelectWaveformMarker(marker))
@@ -500,19 +569,35 @@ fun PracticeScreen(
                     },
                     onMarkerLongPressed = { markerId ->
                         sentenceRegionContextMenu = null
-                        val boundary = markerSelections[markerId] as?
-                            WaveformMarkerSelection.SentenceBoundary
-                        if (boundary?.isShared == true) {
-                            boundaryContextMenu = boundary
-                            if (state.selectedWaveformMarker != boundary) {
-                                onAction(
-                                    PracticeAction.SelectWaveformMarker(boundary)
-                                )
+                        when (val marker = markerSelections[markerId]) {
+                            is WaveformMarkerSelection.SentenceBoundary -> {
+                                wordBoundaryContextMenu = null
+                                if (marker.isShared) {
+                                    boundaryContextMenu = marker
+                                    if (state.selectedWaveformMarker != marker) {
+                                        onAction(
+                                            PracticeAction.SelectWaveformMarker(marker)
+                                        )
+                                    }
+                                }
                             }
+                            is WaveformMarkerSelection.WordBoundary -> {
+                                boundaryContextMenu = null
+                                if (marker.isShared) {
+                                    wordBoundaryContextMenu = marker
+                                    if (state.selectedWaveformMarker != marker) {
+                                        onAction(
+                                            PracticeAction.SelectWaveformMarker(marker)
+                                        )
+                                    }
+                                }
+                            }
+                            else -> Unit
                         }
                     },
                     onMarkerDragged = { _, pointerFraction ->
                         boundaryContextMenu = null
+                        wordBoundaryContextMenu = null
                         sentenceRegionContextMenu = null
                         onAction(PracticeAction.DragWaveformMarker(pointerFraction))
                     },
@@ -521,6 +606,7 @@ fun PracticeScreen(
                     },
                     onRegionSelected = { regionId ->
                         boundaryContextMenu = null
+                        wordBoundaryContextMenu = null
                         sentenceRegionContextMenu = null
                         selectableTimelineIds[regionId]?.let { item ->
                             val action = when (state.practiceLevel) {
@@ -530,13 +616,16 @@ fun PracticeScreen(
                                 PracticeLevel.Phrase -> {
                                     PracticeAction.SelectPhraseFromWaveform(item.id)
                                 }
-                                else -> null
+                                PracticeLevel.Word -> {
+                                    PracticeAction.SelectWordFromWaveform(item.id)
+                                }
                             }
                             action?.let(onAction)
                         }
                     },
                     onRegionLongPressed = { regionId, anchorProgress ->
                         boundaryContextMenu = null
+                        wordBoundaryContextMenu = null
                         selectableTimelineIds[regionId]
                             ?.takeIf { state.practiceLevel == PracticeLevel.Sentence }
                             ?.takeIf { it.id == state.activeSentenceId }
@@ -590,6 +679,45 @@ fun PracticeScreen(
                                     onClick = {
                                         boundaryPendingDeletion = boundary
                                         boundaryContextMenu = null
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                wordBoundaryContextMenu?.let { boundary ->
+                    val boundaryTimeMs = WordBoundaryMarkers.timeMs(
+                        boundary,
+                        state.activePhraseWords
+                    ) ?: return@let
+                    val progress = WaveformCoordinates.progressForTime(
+                        timeMs = boundaryTimeMs,
+                        windowStartMs = windowStartMs,
+                        windowDurationMs = visibleWindowDurationMs
+                    )
+                    if (progress in 0f..1f) {
+                        val anchorSize = 48.dp
+                        val maximumOffset = (maxWidth - anchorSize).coerceAtLeast(0.dp)
+                        val anchorOffset = (
+                            maxWidth * progress - anchorSize / 2
+                        ).coerceIn(0.dp, maximumOffset)
+                        Box(
+                            modifier = Modifier
+                                .offset(x = anchorOffset, y = 20.dp)
+                                .size(anchorSize)
+                        ) {
+                            DropdownMenu(
+                                expanded = true,
+                                onDismissRequest = { wordBoundaryContextMenu = null }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Separar") },
+                                    onClick = {
+                                        onAction(
+                                            PracticeAction.SeparateWordBoundary(boundary)
+                                        )
+                                        wordBoundaryContextMenu = null
                                     }
                                 )
                             }
@@ -695,7 +823,8 @@ fun PracticeScreen(
                             endTimeMs = item.endTimeMs
                         ),
                         showOriginal =
-                            sentenceDisplayMode != SentenceDisplayMode.TimestampOnly,
+                            state.practiceLevel == PracticeLevel.Word ||
+                                sentenceDisplayMode != SentenceDisplayMode.TimestampOnly,
                         showTranslation =
                             sentenceDisplayMode == SentenceDisplayMode.All,
                         isActive = item.id == activeTimelineItemId,
@@ -710,7 +839,9 @@ fun PracticeScreen(
                                     PracticeLevel.Phrase -> {
                                         onAction(PracticeAction.PlayPhrase(item.id))
                                     }
-                                    else -> Unit
+                                    PracticeLevel.Word -> {
+                                        onAction(PracticeAction.PlayWord(item.id))
+                                    }
                                 }
                             },
                             onLongClick = if (
@@ -1088,7 +1219,7 @@ private fun SentenceToolbar(
             text = when (practiceLevel) {
                 PracticeLevel.Sentence -> "Oraciones"
                 PracticeLevel.Phrase -> "Frases"
-                else -> "Elementos"
+                PracticeLevel.Word -> "Palabras"
             },
             style = MaterialTheme.typography.titleMedium
         )
@@ -1096,14 +1227,14 @@ private fun SentenceToolbar(
             ParentNavigationButton(
                 direction = ParentNavigationDirection.Previous,
                 enabled = enabled &&
-                    practiceLevel == PracticeLevel.Phrase &&
+                    practiceLevel != PracticeLevel.Sentence &&
                     previousParentEnabled,
                 onClick = onPreviousParent
             )
             ParentNavigationButton(
                 direction = ParentNavigationDirection.Next,
                 enabled = enabled &&
-                    practiceLevel == PracticeLevel.Phrase &&
+                    practiceLevel != PracticeLevel.Sentence &&
                     nextParentEnabled,
                 onClick = onNextParent
             )

@@ -2,6 +2,7 @@ package com.example.practicelistening.data.repository
 
 import com.example.practicelistening.data.local.ListeningContentDao
 import com.example.practicelistening.domain.model.ListeningContent
+import com.example.practicelistening.domain.model.AudioWord
 import com.example.practicelistening.domain.model.Phrase
 import com.example.practicelistening.domain.model.Sentence
 import com.example.practicelistening.domain.timeline.SentenceTimingPolicy
@@ -11,7 +12,8 @@ import kotlinx.coroutines.flow.combine
 data class PracticeContent(
     val content: ListeningContent?,
     val sentences: List<Sentence>,
-    val phrases: List<Phrase>
+    val phrases: List<Phrase>,
+    val words: List<AudioWord>
 )
 
 class PracticeRepository(
@@ -20,12 +22,14 @@ class PracticeRepository(
     fun observePractice(contentId: Long): Flow<PracticeContent> = combine(
         dao.observeContent(contentId),
         dao.observeSentences(contentId),
-        dao.observePhrases(contentId)
-    ) { content, sentences, phrases ->
+        dao.observePhrases(contentId),
+        dao.observeWords(contentId)
+    ) { content, sentences, phrases, words ->
         PracticeContent(
             content = content?.toDomain(),
             sentences = sentences.map { it.toDomain() }.sortedWith(SENTENCE_ORDER),
-            phrases = phrases.map { it.toDomain() }.sortedWith(PHRASE_ORDER)
+            phrases = phrases.map { it.toDomain() }.sortedWith(PHRASE_ORDER),
+            words = words.map { it.toDomain() }.sortedWith(WORD_ORDER)
         )
     }
 
@@ -70,6 +74,35 @@ class PracticeRepository(
         )
     }
 
+    suspend fun moveWordBoundary(
+        endingWordId: Long,
+        startingWordId: Long,
+        timeMs: Long
+    ): Boolean {
+        return dao.moveWordBoundary(
+            endingWordId = endingWordId,
+            startingWordId = startingWordId,
+            requestedTimeMs = timeMs,
+            minimumWordDurationMs = SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
+        )
+    }
+
+    suspend fun moveWordEnd(wordId: Long, timeMs: Long): Boolean {
+        return dao.moveWordEnd(
+            wordId = wordId,
+            requestedTimeMs = timeMs,
+            minimumWordDurationMs = SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
+        )
+    }
+
+    suspend fun moveWordStart(wordId: Long, timeMs: Long): Boolean {
+        return dao.moveWordStart(
+            wordId = wordId,
+            requestedTimeMs = timeMs,
+            minimumWordDurationMs = SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
+        )
+    }
+
     suspend fun mergeSentenceBoundary(
         leftSentenceId: Long,
         rightSentenceId: Long
@@ -100,6 +133,10 @@ class PracticeRepository(
             .thenBy { it.position }
             .thenBy { it.id }
         val PHRASE_ORDER = compareBy<Phrase> { it.startTimeMs }
+            .thenBy { it.endTimeMs }
+            .thenBy { it.position }
+            .thenBy { it.id }
+        val WORD_ORDER = compareBy<AudioWord> { it.startTimeMs }
             .thenBy { it.endTimeMs }
             .thenBy { it.position }
             .thenBy { it.id }

@@ -1,0 +1,11 @@
+{
+  "format": "plisten",
+  "formatVersion": 1,
+  "createdAt": "2026-07-29T19:55:52-05:00",
+  "contentPath": "content.json",
+  "media": {
+    "path": "media/source.mp3",
+    "mimeType": "audio/mpeg",
+    "sha256": "6b5e0ad9d3405df84921736ead3e232223cdbb1faf001e66fc27bf9886581938"
+  }
+}

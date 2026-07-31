@@ -37,6 +37,18 @@ interface ListeningContentDao {
     )
     fun observePhrases(contentId: Long): Flow<List<PhraseEntity>>
 
+    @Query(
+        """
+        SELECT audio_words.*
+        FROM audio_words
+        INNER JOIN phrases ON phrases.id = audio_words.phraseId
+        INNER JOIN sentences ON sentences.id = phrases.sentenceId
+        WHERE sentences.contentId = :contentId
+        ORDER BY sentences.position, phrases.position, audio_words.position
+        """
+    )
+    fun observeWords(contentId: Long): Flow<List<AudioWordEntity>>
+
     @Query("SELECT * FROM sentences WHERE contentId = :contentId ORDER BY position")
     suspend fun getSentences(contentId: Long): List<SentenceEntity>
 
@@ -46,8 +58,14 @@ interface ListeningContentDao {
     @Query("SELECT * FROM phrases WHERE sentenceId = :sentenceId ORDER BY position")
     suspend fun getPhrases(sentenceId: Long): List<PhraseEntity>
 
+    @Query("SELECT * FROM phrases WHERE id = :phraseId LIMIT 1")
+    suspend fun getPhrase(phraseId: Long): PhraseEntity?
+
     @Query("SELECT * FROM audio_words WHERE phraseId = :phraseId ORDER BY position")
     suspend fun getWords(phraseId: Long): List<AudioWordEntity>
+
+    @Query("SELECT * FROM audio_words WHERE id = :wordId LIMIT 1")
+    suspend fun getWord(wordId: Long): AudioWordEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertContent(content: ListeningContentEntity): Long
@@ -162,6 +180,12 @@ interface ListeningContentDao {
 
     @Query("UPDATE sentences SET startTimeMs = :startTimeMs WHERE id = :sentenceId")
     suspend fun updateSentenceStartValue(sentenceId: Long, startTimeMs: Long)
+
+    @Query("UPDATE audio_words SET endTimeMs = :endTimeMs WHERE id = :wordId")
+    suspend fun updateWordEndValue(wordId: Long, endTimeMs: Long)
+
+    @Query("UPDATE audio_words SET startTimeMs = :startTimeMs WHERE id = :wordId")
+    suspend fun updateWordStartValue(wordId: Long, startTimeMs: Long)
 
     @Query(
         """
@@ -328,6 +352,72 @@ interface ListeningContentDao {
 
         updateSentenceStartValue(sentence.id, boundaryTimeMs)
         edgePhrase?.let { updatePhrase(it.copy(startTimeMs = boundaryTimeMs)) }
+        return true
+    }
+
+    @Transaction
+    suspend fun moveWordBoundary(
+        endingWordId: Long,
+        startingWordId: Long,
+        requestedTimeMs: Long,
+        minimumWordDurationMs: Long
+    ): Boolean {
+        val endingWord = getWord(endingWordId) ?: return false
+        val startingWord = getWord(startingWordId) ?: return false
+        val areAdjacent = endingWord.phraseId == startingWord.phraseId &&
+            startingWord.position == endingWord.position + 1
+        if (!areAdjacent) return false
+
+        val minimumTime = endingWord.startTimeMs + minimumWordDurationMs
+        val maximumTime = startingWord.endTimeMs - minimumWordDurationMs
+        if (minimumTime > maximumTime) return false
+        val boundaryTimeMs = requestedTimeMs.coerceIn(minimumTime, maximumTime)
+        updateWordEndValue(endingWord.id, boundaryTimeMs)
+        updateWordStartValue(startingWord.id, boundaryTimeMs)
+        return true
+    }
+
+    @Transaction
+    suspend fun moveWordEnd(
+        wordId: Long,
+        requestedTimeMs: Long,
+        minimumWordDurationMs: Long
+    ): Boolean {
+        val word = getWord(wordId) ?: return false
+        val phrase = getPhrase(word.phraseId) ?: return false
+        val words = getWords(word.phraseId)
+        val index = words.indexOfFirst { it.id == word.id }
+        if (index < 0) return false
+        val minimumTime = word.startTimeMs + minimumWordDurationMs
+        val maximumTime = words.getOrNull(index + 1)?.startTimeMs
+            ?: phrase.endTimeMs
+        if (minimumTime > maximumTime) return false
+        updateWordEndValue(
+            word.id,
+            requestedTimeMs.coerceIn(minimumTime, maximumTime)
+        )
+        return true
+    }
+
+    @Transaction
+    suspend fun moveWordStart(
+        wordId: Long,
+        requestedTimeMs: Long,
+        minimumWordDurationMs: Long
+    ): Boolean {
+        val word = getWord(wordId) ?: return false
+        val phrase = getPhrase(word.phraseId) ?: return false
+        val words = getWords(word.phraseId)
+        val index = words.indexOfFirst { it.id == word.id }
+        if (index < 0) return false
+        val minimumTime = words.getOrNull(index - 1)?.endTimeMs
+            ?: phrase.startTimeMs
+        val maximumTime = word.endTimeMs - minimumWordDurationMs
+        if (minimumTime > maximumTime) return false
+        updateWordStartValue(
+            word.id,
+            requestedTimeMs.coerceIn(minimumTime, maximumTime)
+        )
         return true
     }
 

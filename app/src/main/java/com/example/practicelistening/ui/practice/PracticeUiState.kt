@@ -1,14 +1,17 @@
 package com.example.practicelistening.ui.practice
 
 import com.example.practicelistening.domain.model.ListeningContent
+import com.example.practicelistening.domain.model.AudioWord
 import com.example.practicelistening.domain.model.Phrase
 import com.example.practicelistening.domain.model.Sentence
 import com.example.practicelistening.domain.timeline.PhraseTimeline
+import com.example.practicelistening.domain.timeline.WordTimeline
 
 data class PracticeUiState(
     val content: ListeningContent? = null,
     val sentences: List<Sentence> = emptyList(),
     val phrases: List<Phrase> = emptyList(),
+    val words: List<AudioWord> = emptyList(),
     val practiceLevel: PracticeLevel = PracticeLevel.Sentence,
     val sentenceFilter: SentenceFilter = SentenceFilter.All,
     val practiceMode: PracticeMode = PracticeMode.Mixed,
@@ -17,6 +20,7 @@ data class PracticeUiState(
     val durationMs: Long = 0L,
     val activeSentenceId: Long? = null,
     val activePhraseId: Long? = null,
+    val activeWordId: Long? = null,
     val isPlaying: Boolean = false,
     val isPlaybackRequested: Boolean = false,
     val isPrepared: Boolean = false,
@@ -33,7 +37,7 @@ data class PracticeUiState(
     val waveformWindowStartMs: Long = 0L,
     val selectedWaveformMarker: WaveformMarkerSelection? = null,
     val isDraggingWaveformMarker: Boolean = false,
-    val isSentenceBoundarySeparationArmed: Boolean = false,
+    val isWaveformBoundarySeparationArmed: Boolean = false,
     val isTimelineMutationPending: Boolean = false,
     val errorMessage: String? = null,
     val userMessage: String? = null
@@ -46,6 +50,11 @@ data class PracticeUiState(
             PhraseTimeline.phrasesForSentence(phrases, sentenceId)
         }.orEmpty()
 
+    val activePhraseWords: List<AudioWord>
+        get() = activePhraseId?.let { phraseId ->
+            WordTimeline.wordsForPhrase(words, phraseId)
+        }.orEmpty()
+
     val canPlayCurrentSentence: Boolean
         get() = isPrepared &&
             !isTimelineMutationPending &&
@@ -54,7 +63,8 @@ data class PracticeUiState(
                     visibleSentences.any { it.id == activeSentenceId }
                 PracticeLevel.Phrase -> activePhraseId != null &&
                     activeSentencePhrases.any { it.id == activePhraseId }
-                else -> false
+                PracticeLevel.Word -> activeWordId != null &&
+                    activePhraseWords.any { it.id == activeWordId }
             }
 }
 
@@ -65,8 +75,7 @@ enum class PracticeLevel(
 ) {
     Sentence(number = 1, subscript = "₁", isImplemented = true),
     Phrase(number = 2, subscript = "₂", isImplemented = true),
-    Word(number = 3, subscript = "₃", isImplemented = false),
-    LevelFour(number = 4, subscript = "₄", isImplemented = false)
+    Word(number = 3, subscript = "₃", isImplemented = true)
 }
 
 enum class PracticeMode {
@@ -124,6 +133,23 @@ sealed interface WaveformMarkerSelection {
 
         val focusSentenceId: Long
             get() = startingSentenceId ?: requireNotNull(endingSentenceId)
+    }
+
+    data class WordBoundary(
+        val endingWordId: Long? = null,
+        val startingWordId: Long? = null
+    ) : WaveformMarkerSelection {
+        init {
+            require(endingWordId != null || startingWordId != null) {
+                "A word boundary must contain at least one role"
+            }
+        }
+
+        val isShared: Boolean
+            get() = endingWordId != null && startingWordId != null
+
+        val focusWordId: Long
+            get() = startingWordId ?: requireNotNull(endingWordId)
     }
 }
 
