@@ -82,4 +82,58 @@ class SentencePlaybackRangeTest {
 
         assertEquals(listOf(1L, 2L), normalized.map { it.sentenceId })
     }
+
+    @Test
+    fun subrange_keepsParentSentenceAndUsesExactPhraseTimes() {
+        val phraseRange = SentencePlaybackTimeline.subrange(
+            ranges = ranges,
+            requestedStartMs = 125L,
+            requestedEndMs = 225L
+        )
+
+        assertEquals(
+            SentencePlaybackRange(
+                sentenceId = 2L,
+                startTimeMs = 125L,
+                endTimeMs = 225L
+            ),
+            phraseRange
+        )
+    }
+
+    @Test
+    fun subrange_clipsPhraseEndToItsParentSentence() {
+        val phraseRange = SentencePlaybackTimeline.subrange(
+            ranges = ranges,
+            requestedStartMs = 250L,
+            requestedEndMs = 500L
+        )
+
+        assertEquals(
+            SentencePlaybackRange(
+                sentenceId = 2L,
+                startTimeMs = 250L,
+                endTimeMs = 300L
+            ),
+            phraseRange
+        )
+    }
+
+    @Test
+    fun subrange_rejectsEmptyOrOutOfTimelineRanges() {
+        assertNull(
+            SentencePlaybackTimeline.subrange(
+                ranges = ranges,
+                requestedStartMs = 200L,
+                requestedEndMs = 200L
+            )
+        )
+        assertNull(
+            SentencePlaybackTimeline.subrange(
+                ranges = ranges,
+                requestedStartMs = 800L,
+                requestedEndMs = 900L
+            )
+        )
+    }
 }

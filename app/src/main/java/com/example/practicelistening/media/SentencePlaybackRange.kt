@@ -36,6 +36,21 @@ internal object SentencePlaybackTimeline {
             ?: ranges.lastOrNull()?.takeIf { positionMs == it.endTimeMs }
     }
 
+    fun subrange(
+        ranges: List<SentencePlaybackRange>,
+        requestedStartMs: Long,
+        requestedEndMs: Long
+    ): SentencePlaybackRange? {
+        if (requestedEndMs <= requestedStartMs) return null
+        val parent = rangeAt(ranges, requestedStartMs) ?: return null
+        val startMs = requestedStartMs.coerceIn(parent.startTimeMs, parent.endTimeMs)
+        val endMs = requestedEndMs.coerceIn(startMs, parent.endTimeMs)
+        return parent.copy(
+            startTimeMs = startMs,
+            endTimeMs = endMs
+        ).takeIf { it.durationMs > 0L }
+    }
+
     fun previousPlaybackTarget(
         ranges: List<SentencePlaybackRange>,
         activeSentenceId: Long?,

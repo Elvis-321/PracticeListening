@@ -1,8 +1,10 @@
 package com.example.practicelistening.data.repository
 
 import com.example.practicelistening.data.local.ListeningContentEntity
+import com.example.practicelistening.data.local.PhraseEntity
 import com.example.practicelistening.data.local.SentenceEntity
 import com.example.practicelistening.domain.model.ListeningContent
+import com.example.practicelistening.domain.model.Phrase
 import com.example.practicelistening.domain.model.Sentence
 import com.example.practicelistening.domain.model.contentLevelFromValue
 
@@ -40,6 +42,16 @@ internal fun SentenceEntity.toDomain(): Sentence = Sentence(
     originalText = originalText,
     translatedText = translatedText,
     isHighlighted = isHighlighted,
+    startTimeMs = startTimeMs,
+    endTimeMs = endTimeMs,
+    position = position
+)
+
+internal fun PhraseEntity.toDomain(): Phrase = Phrase(
+    id = id,
+    sentenceId = sentenceId,
+    transcriptionText = transcriptionText,
+    translationText = translationText,
     startTimeMs = startTimeMs,
     endTimeMs = endTimeMs,
     position = position

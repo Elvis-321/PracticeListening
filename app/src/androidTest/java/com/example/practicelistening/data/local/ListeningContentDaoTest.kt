@@ -3,6 +3,7 @@ package com.example.practicelistening.data.local
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -191,6 +192,77 @@ class ListeningContentDaoTest {
         assertEquals(2_500L, phrase.endTimeMs)
         assertEquals(0, phrase.position)
         assertEquals("", phrase.transcriptionText)
+    }
+
+    @Test
+    fun observePhrases_returnsOnlySelectedContentInTimelineOrder() = runBlocking {
+        val selectedContentId = dao.insertContent(
+            ListeningContentEntity(
+                title = "Seleccionado",
+                mediaUri = "file:///selected.mp3",
+                mediaType = "AUDIO",
+                durationMs = 3_000L
+            )
+        )
+        val otherContentId = dao.insertContent(
+            ListeningContentEntity(
+                title = "Otro",
+                mediaUri = "file:///other.mp3",
+                mediaType = "AUDIO",
+                durationMs = 1_000L
+            )
+        )
+        val secondSentenceId = dao.insertSentence(
+            sentence(
+                contentId = selectedContentId,
+                originalText = "Segunda oración",
+                translatedText = "",
+                startTimeMs = 2_000L,
+                endTimeMs = 3_000L,
+                position = 1
+            )
+        )
+        val firstSentenceId = dao.insertSentence(
+            sentence(
+                contentId = selectedContentId,
+                originalText = "Primera oración",
+                translatedText = "",
+                startTimeMs = 0L,
+                endTimeMs = 2_000L,
+                position = 0
+            )
+        )
+        val otherSentenceId = dao.insertSentence(
+            sentence(
+                contentId = otherContentId,
+                originalText = "No debe aparecer",
+                translatedText = "",
+                startTimeMs = 0L,
+                endTimeMs = 1_000L,
+                position = 0
+            )
+        )
+
+        dao.insertPhrase(
+            phrase(firstSentenceId, "Primera B", 1_000L, 2_000L, position = 1)
+        )
+        dao.insertPhrase(
+            phrase(secondSentenceId, "Segunda A", 2_000L, 3_000L, position = 0)
+        )
+        dao.insertPhrase(
+            phrase(firstSentenceId, "Primera A", 0L, 1_000L, position = 0)
+        )
+        dao.insertPhrase(
+            phrase(otherSentenceId, "Externa", 0L, 1_000L, position = 0)
+        )
+
+        val observed = dao.observePhrases(selectedContentId).first()
+
+        assertEquals(
+            listOf("Primera A", "Primera B", "Segunda A"),
+            observed.map { it.transcriptionText }
+        )
+        assertTrue(observed.none { it.sentenceId == otherSentenceId })
     }
 
     @Test

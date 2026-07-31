@@ -2,6 +2,7 @@ package com.example.practicelistening.data.repository
 
 import com.example.practicelistening.data.local.ListeningContentDao
 import com.example.practicelistening.domain.model.ListeningContent
+import com.example.practicelistening.domain.model.Phrase
 import com.example.practicelistening.domain.model.Sentence
 import com.example.practicelistening.domain.timeline.SentenceTimingPolicy
 import kotlinx.coroutines.flow.Flow
@@ -9,7 +10,8 @@ import kotlinx.coroutines.flow.combine
 
 data class PracticeContent(
     val content: ListeningContent?,
-    val sentences: List<Sentence>
+    val sentences: List<Sentence>,
+    val phrases: List<Phrase>
 )
 
 class PracticeRepository(
@@ -17,11 +19,13 @@ class PracticeRepository(
 ) {
     fun observePractice(contentId: Long): Flow<PracticeContent> = combine(
         dao.observeContent(contentId),
-        dao.observeSentences(contentId)
-    ) { content, sentences ->
+        dao.observeSentences(contentId),
+        dao.observePhrases(contentId)
+    ) { content, sentences, phrases ->
         PracticeContent(
             content = content?.toDomain(),
-            sentences = sentences.map { it.toDomain() }.sortedWith(SENTENCE_ORDER)
+            sentences = sentences.map { it.toDomain() }.sortedWith(SENTENCE_ORDER),
+            phrases = phrases.map { it.toDomain() }.sortedWith(PHRASE_ORDER)
         )
     }
 
@@ -74,6 +78,10 @@ class PracticeRepository(
 
     private companion object {
         val SENTENCE_ORDER = compareBy<Sentence> { it.startTimeMs }
+            .thenBy { it.endTimeMs }
+            .thenBy { it.position }
+            .thenBy { it.id }
+        val PHRASE_ORDER = compareBy<Phrase> { it.startTimeMs }
             .thenBy { it.endTimeMs }
             .thenBy { it.position }
             .thenBy { it.id }

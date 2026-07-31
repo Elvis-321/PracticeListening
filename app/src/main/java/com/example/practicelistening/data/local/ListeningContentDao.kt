@@ -23,6 +23,17 @@ interface ListeningContentDao {
     @Query("SELECT * FROM sentences WHERE contentId = :contentId ORDER BY position")
     fun observeSentences(contentId: Long): Flow<List<SentenceEntity>>
 
+    @Query(
+        """
+        SELECT phrases.*
+        FROM phrases
+        INNER JOIN sentences ON sentences.id = phrases.sentenceId
+        WHERE sentences.contentId = :contentId
+        ORDER BY sentences.position, phrases.position
+        """
+    )
+    fun observePhrases(contentId: Long): Flow<List<PhraseEntity>>
+
     @Query("SELECT * FROM sentences WHERE contentId = :contentId ORDER BY position")
     suspend fun getSentences(contentId: Long): List<SentenceEntity>
 

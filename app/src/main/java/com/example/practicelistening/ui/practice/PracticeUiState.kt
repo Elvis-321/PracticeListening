@@ -1,17 +1,22 @@
 package com.example.practicelistening.ui.practice
 
 import com.example.practicelistening.domain.model.ListeningContent
+import com.example.practicelistening.domain.model.Phrase
 import com.example.practicelistening.domain.model.Sentence
+import com.example.practicelistening.domain.timeline.PhraseTimeline
 
 data class PracticeUiState(
     val content: ListeningContent? = null,
     val sentences: List<Sentence> = emptyList(),
+    val phrases: List<Phrase> = emptyList(),
+    val practiceLevel: PracticeLevel = PracticeLevel.Sentence,
     val sentenceFilter: SentenceFilter = SentenceFilter.All,
     val practiceMode: PracticeMode = PracticeMode.Mixed,
     val currentPositionMs: Long = 0L,
     val waveformCursorPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val activeSentenceId: Long? = null,
+    val activePhraseId: Long? = null,
     val isPlaying: Boolean = false,
     val isPlaybackRequested: Boolean = false,
     val isPrepared: Boolean = false,
@@ -20,6 +25,8 @@ data class PracticeUiState(
     val canNavigateNext: Boolean = false,
     val canPlayPrevious: Boolean = false,
     val canPlayNext: Boolean = false,
+    val canNavigatePreviousParent: Boolean = false,
+    val canNavigateNextParent: Boolean = false,
     val waveformAmplitudes: List<Float> = emptyList(),
     val waveformProcessedUntilMs: Long = 0L,
     val waveformWindowMs: Long = DEFAULT_WAVEFORM_WINDOW_MS,
@@ -33,11 +40,32 @@ data class PracticeUiState(
     val visibleSentences: List<Sentence>
         get() = sentenceFilter.apply(sentences)
 
+    val activeSentencePhrases: List<Phrase>
+        get() = activeSentenceId?.let { sentenceId ->
+            PhraseTimeline.phrasesForSentence(phrases, sentenceId)
+        }.orEmpty()
+
     val canPlayCurrentSentence: Boolean
         get() = isPrepared &&
             !isTimelineMutationPending &&
-            activeSentenceId != null &&
-            visibleSentences.any { it.id == activeSentenceId }
+            when (practiceLevel) {
+                PracticeLevel.Sentence -> activeSentenceId != null &&
+                    visibleSentences.any { it.id == activeSentenceId }
+                PracticeLevel.Phrase -> activePhraseId != null &&
+                    activeSentencePhrases.any { it.id == activePhraseId }
+                else -> false
+            }
+}
+
+enum class PracticeLevel(
+    val number: Int,
+    val subscript: String,
+    val isImplemented: Boolean
+) {
+    Sentence(number = 1, subscript = "₁", isImplemented = true),
+    Phrase(number = 2, subscript = "₂", isImplemented = true),
+    Word(number = 3, subscript = "₃", isImplemented = false),
+    LevelFour(number = 4, subscript = "₄", isImplemented = false)
 }
 
 enum class PracticeMode {

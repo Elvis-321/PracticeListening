@@ -147,15 +147,25 @@ class MediaControllerAudioController(
     ) {
         val player = controller ?: return
         val currentPractice = practice ?: return
-        val sentenceIndex = currentPractice.sentences.indexOfFirst {
-            it.startTimeMs == startMs && it.endTimeMs == endMs
-        }.takeIf { it >= 0 } ?: currentPractice.sentences.indexOfFirst {
-            startMs >= it.startTimeMs && startMs < it.endTimeMs
-        }
-        val sentence = currentPractice.sentences.getOrNull(sentenceIndex) ?: return
+        val requestedRange = SentencePlaybackTimeline.subrange(
+            ranges = currentPractice.sentences.map { sentence ->
+                SentencePlaybackRange(
+                    sentenceId = sentence.id,
+                    startTimeMs = sentence.startTimeMs,
+                    endTimeMs = sentence.endTimeMs
+                )
+            },
+            requestedStartMs = startMs,
+            requestedEndMs = endMs
+        ) ?: return
+        val sentence = AudioSentence(
+            id = requestedRange.sentenceId,
+            startTimeMs = requestedRange.startTimeMs,
+            endTimeMs = requestedRange.endTimeMs
+        )
         val commandVersion = ++playbackCommandVersion
         pendingPlaybackIntent = true
-        val absolutePosition = startMs.coerceIn(
+        val absolutePosition = requestedRange.startTimeMs.coerceIn(
             sentence.startTimeMs,
             sentence.endTimeMs
         )

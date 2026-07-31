@@ -8,7 +8,12 @@ sealed interface PracticeAction {
     data object NextSentence : PracticeAction
     data object NextSentenceAndPlay : PracticeAction
     data class PlaySentence(val sentenceId: Long) : PracticeAction
+    data class PlayPhrase(val phraseId: Long) : PracticeAction
     data class SelectSentenceFromWaveform(val sentenceId: Long) : PracticeAction
+    data class SelectPhraseFromWaveform(val phraseId: Long) : PracticeAction
+    data class ChangePracticeLevel(val level: PracticeLevel) : PracticeAction
+    data object PreviousParentSentence : PracticeAction
+    data object NextParentSentence : PracticeAction
     data class ToggleSentenceHighlight(val sentenceId: Long) : PracticeAction
     data class TranscribeSentence(val sentenceId: Long) : PracticeAction
     data class TranslateSentence(val sentenceId: Long) : PracticeAction

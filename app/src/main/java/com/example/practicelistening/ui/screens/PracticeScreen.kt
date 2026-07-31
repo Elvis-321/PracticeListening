@@ -75,6 +75,7 @@ import com.example.waveform.WaveformRegionType
 import com.example.waveform.WaveformSelectionRegion
 import com.example.practicelistening.ui.practice.PracticeAction
 import com.example.practicelistening.ui.practice.PracticeMode
+import com.example.practicelistening.ui.practice.PracticeLevel
 import com.example.practicelistening.ui.practice.PracticeUiState
 import com.example.practicelistening.ui.practice.SentenceFilter
 import com.example.practicelistening.ui.practice.WaveformMarkerSelection
@@ -96,9 +97,6 @@ fun PracticeScreen(
     var sentenceDisplayMode by rememberSaveable {
         mutableStateOf(SentenceDisplayMode.TimestampOnly)
     }
-    var intervalVisualType by rememberSaveable {
-        mutableStateOf(IntervalVisualType.One)
-    }
     var sentenceEditorId by remember { mutableStateOf<Long?>(null) }
     var resumeMainPlaybackAfterEditor by remember { mutableStateOf(false) }
     var boundaryContextMenu by remember {
@@ -111,9 +109,36 @@ fun PracticeScreen(
         mutableStateOf<SentenceRegionContextMenu?>(null)
     }
     val sentenceListState = rememberLazyListState()
-    val filteredSentences = state.visibleSentences
-    val activeSentenceIndex = filteredSentences.indexOfFirst {
-        it.id == state.activeSentenceId
+    val visibleTimelineItems = when (state.practiceLevel) {
+        PracticeLevel.Sentence -> state.visibleSentences.map { sentence ->
+            PracticeTimelineItemUi(
+                id = sentence.id,
+                startTimeMs = sentence.startTimeMs,
+                endTimeMs = sentence.endTimeMs,
+                transcription = sentence.originalText,
+                translation = sentence.translatedText,
+                isHighlighted = sentence.isHighlighted
+            )
+        }
+        PracticeLevel.Phrase -> state.activeSentencePhrases.map { phrase ->
+            PracticeTimelineItemUi(
+                id = phrase.id,
+                startTimeMs = phrase.startTimeMs,
+                endTimeMs = phrase.endTimeMs,
+                transcription = phrase.transcriptionText,
+                translation = phrase.translationText.orEmpty(),
+                isHighlighted = false
+            )
+        }
+        else -> emptyList()
+    }
+    val activeTimelineItemId = when (state.practiceLevel) {
+        PracticeLevel.Sentence -> state.activeSentenceId
+        PracticeLevel.Phrase -> state.activePhraseId
+        else -> null
+    }
+    val activeTimelineItemIndex = visibleTimelineItems.indexOfFirst {
+        it.id == activeTimelineItemId
     }
     val openSentenceEditor: (Long) -> Unit = { sentenceId ->
         resumeMainPlaybackAfterEditor = state.isPlaybackRequested
@@ -123,9 +148,9 @@ fun PracticeScreen(
         sentenceEditorId = sentenceId
     }
 
-    LaunchedEffect(activeSentenceIndex, state.sentenceFilter) {
-        if (activeSentenceIndex >= 0) {
-            sentenceListState.animateScrollToItem(activeSentenceIndex)
+    LaunchedEffect(activeTimelineItemIndex, state.sentenceFilter, state.practiceLevel) {
+        if (activeTimelineItemIndex >= 0) {
+            sentenceListState.animateScrollToItem(activeTimelineItemIndex)
         }
     }
 
@@ -210,11 +235,27 @@ fun PracticeScreen(
         windowStartMs = windowStartMs,
         windowDurationMs = visibleWindowDurationMs
     )
-    val selectedBoundary = state.selectedWaveformMarker as?
-        WaveformMarkerSelection.SentenceBoundary
+    val waveformTimelineItems = when (state.practiceLevel) {
+        PracticeLevel.Sentence -> state.sentences.map { sentence ->
+            PracticeTimelineItemUi(
+                id = sentence.id,
+                startTimeMs = sentence.startTimeMs,
+                endTimeMs = sentence.endTimeMs,
+                transcription = sentence.originalText,
+                translation = sentence.translatedText,
+                isHighlighted = sentence.isHighlighted
+            )
+        }
+        PracticeLevel.Phrase -> visibleTimelineItems
+        else -> emptyList()
+    }
+    val selectedBoundary = (state.selectedWaveformMarker as?
+        WaveformMarkerSelection.SentenceBoundary).takeIf {
+        state.practiceLevel == PracticeLevel.Sentence
+    }
     val shouldShowPlaybackCursor = state.isPrepared && selectedBoundary == null
-    val intervalMarkers = state.sentences
-        .flatMap { sentence -> listOf(sentence.startTimeMs, sentence.endTimeMs) }
+    val intervalMarkers = waveformTimelineItems
+        .flatMap { item -> listOf(item.startTimeMs, item.endTimeMs) }
         .distinct()
         .map { timeMs ->
             WaveformCoordinates.progressForTime(
@@ -224,15 +265,15 @@ fun PracticeScreen(
             )
         }
         .filter { it in 0f..1f }
-    val sentenceRegions = state.sentences.mapNotNull { sentence ->
+    val timelineRegions = waveformTimelineItems.mapNotNull { item ->
         val regionType = when {
-            sentence.id == state.activeSentenceId -> WaveformRegionType.Primary
-            sentence.isHighlighted -> WaveformRegionType.Highlighted
+            item.id == activeTimelineItemId -> WaveformRegionType.Primary
+            item.isHighlighted -> WaveformRegionType.Highlighted
             else -> null
         } ?: return@mapNotNull null
-        val visibleStartMs = maxOf(sentence.startTimeMs, windowStartMs)
+        val visibleStartMs = maxOf(item.startTimeMs, windowStartMs)
         val visibleEndMs = minOf(
-            sentence.endTimeMs,
+            item.endTimeMs,
             windowStartMs + visibleWindowDurationMs
         )
         if (visibleEndMs <= visibleStartMs) return@mapNotNull null
@@ -251,19 +292,19 @@ fun PracticeScreen(
             type = regionType
         )
     }
-    val selectableSentenceIds = state.visibleSentences.associateBy {
-        sentenceRegionId(it.id)
+    val selectableTimelineIds = visibleTimelineItems.associateBy {
+        timelineRegionId(state.practiceLevel, it.id)
     }
-    val selectableSentenceRegions = state.visibleSentences.mapNotNull { sentence ->
-        val visibleStartMs = maxOf(sentence.startTimeMs, windowStartMs)
+    val selectableTimelineRegions = visibleTimelineItems.mapNotNull { item ->
+        val visibleStartMs = maxOf(item.startTimeMs, windowStartMs)
         val visibleEndMs = minOf(
-            sentence.endTimeMs,
+            item.endTimeMs,
             windowStartMs + visibleWindowDurationMs
         )
         if (visibleEndMs <= visibleStartMs) return@mapNotNull null
 
         WaveformSelectionRegion(
-            id = sentenceRegionId(sentence.id),
+            id = timelineRegionId(state.practiceLevel, item.id),
             startProgress = WaveformCoordinates.progressForTime(
                 visibleStartMs,
                 windowStartMs,
@@ -274,39 +315,44 @@ fun PracticeScreen(
                 windowStartMs,
                 visibleWindowDurationMs
             ),
-            isLongPressEnabled = sentence.id == state.activeSentenceId
+            isLongPressEnabled = state.practiceLevel == PracticeLevel.Sentence &&
+                item.id == state.activeSentenceId
         )
     }
     val markerSelections = buildMap<String, WaveformMarkerSelection> {
-        state.sentences.zipWithNext().forEach { (leftSentence, rightSentence) ->
-            val marker = WaveformMarkerSelection.SentenceBoundary(
-                leftSentenceId = leftSentence.id,
-                rightSentenceId = rightSentence.id
-            )
-            put(boundaryMarkerId(leftSentence.id, rightSentence.id), marker)
+        if (state.practiceLevel == PracticeLevel.Sentence) {
+            state.sentences.zipWithNext().forEach { (leftSentence, rightSentence) ->
+                val marker = WaveformMarkerSelection.SentenceBoundary(
+                    leftSentenceId = leftSentence.id,
+                    rightSentenceId = rightSentence.id
+                )
+                put(boundaryMarkerId(leftSentence.id, rightSentence.id), marker)
+            }
         }
         put(PLAYBACK_CURSOR_MARKER_ID, WaveformMarkerSelection.PlaybackCursor)
     }
     val interactiveMarkers = buildList {
-        state.sentences.zipWithNext().forEach { (leftSentence, rightSentence) ->
-            val progress = WaveformCoordinates.progressForTime(
-                timeMs = leftSentence.endTimeMs,
-                windowStartMs = windowStartMs,
-                windowDurationMs = visibleWindowDurationMs
-            )
-            if (progress in 0f..1f) {
-                val selection = WaveformMarkerSelection.SentenceBoundary(
-                    leftSentenceId = leftSentence.id,
-                    rightSentenceId = rightSentence.id
+        if (state.practiceLevel == PracticeLevel.Sentence) {
+            state.sentences.zipWithNext().forEach { (leftSentence, rightSentence) ->
+                val progress = WaveformCoordinates.progressForTime(
+                    timeMs = leftSentence.endTimeMs,
+                    windowStartMs = windowStartMs,
+                    windowDurationMs = visibleWindowDurationMs
                 )
-                add(
-                    WaveformMarker(
-                        id = boundaryMarkerId(leftSentence.id, rightSentence.id),
-                        progress = progress,
-                        type = WaveformMarkerType.Boundary,
-                        isSelected = state.selectedWaveformMarker == selection
+                if (progress in 0f..1f) {
+                    val selection = WaveformMarkerSelection.SentenceBoundary(
+                        leftSentenceId = leftSentence.id,
+                        rightSentenceId = rightSentence.id
                     )
-                )
+                    add(
+                        WaveformMarker(
+                            id = boundaryMarkerId(leftSentence.id, rightSentence.id),
+                            progress = progress,
+                            type = WaveformMarkerType.Boundary,
+                            isSelected = state.selectedWaveformMarker == selection
+                        )
+                    )
+                }
             }
         }
         if (shouldShowPlaybackCursor && cursorProgress in 0f..1f) {
@@ -351,23 +397,34 @@ fun PracticeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row {
-                    PlaceholderNavigationButton(
-                        direction = PlaceholderNavigationDirection.Previous,
-                        enabled = !state.isTimelineMutationPending
+                    ParentNavigationButton(
+                        direction = ParentNavigationDirection.Previous,
+                        enabled = state.practiceLevel == PracticeLevel.Phrase &&
+                            state.canNavigatePreviousParent,
+                        onClick = {
+                            onAction(PracticeAction.PreviousParentSentence)
+                        }
                     )
-                    PlaceholderNavigationButton(
-                        direction = PlaceholderNavigationDirection.Next,
-                        enabled = !state.isTimelineMutationPending
+                    ParentNavigationButton(
+                        direction = ParentNavigationDirection.Next,
+                        enabled = state.practiceLevel == PracticeLevel.Phrase &&
+                            state.canNavigateNextParent,
+                        onClick = {
+                            onAction(PracticeAction.NextParentSentence)
+                        }
                     )
                 }
                 Row {
                     IntervalTypeSelector(
-                        selectedType = intervalVisualType,
+                        selectedType = state.practiceLevel,
                         enabled = !state.isTimelineMutationPending,
-                        onTypeSelected = { intervalVisualType = it }
+                        onTypeSelected = {
+                            onAction(PracticeAction.ChangePracticeLevel(it))
+                        }
                     )
                     IconButton(
-                        enabled = !state.isTimelineMutationPending,
+                        enabled = state.practiceLevel == PracticeLevel.Sentence &&
+                            !state.isTimelineMutationPending,
                         onClick = {
                             onAction(PracticeAction.SplitCurrentSentence)
                         }
@@ -393,8 +450,8 @@ fun PracticeScreen(
                     amplitudeEndProgress = amplitudeEndProgress,
                     intervalMarkers = intervalMarkers,
                     intervalColor = MaterialTheme.colorScheme.tertiary,
-                    regions = sentenceRegions,
-                    selectionRegions = selectableSentenceRegions,
+                    regions = timelineRegions,
+                    selectionRegions = selectableTimelineRegions,
                     minimumSelectionWidth = MIN_SELECTABLE_SENTENCE_WIDTH,
                     primaryRegionColor = MaterialTheme.colorScheme.primary.copy(
                         alpha = 0.18f
@@ -452,19 +509,27 @@ fun PracticeScreen(
                     onRegionSelected = { regionId ->
                         boundaryContextMenu = null
                         sentenceRegionContextMenu = null
-                        selectableSentenceIds[regionId]?.let { sentence ->
-                            onAction(
-                                PracticeAction.SelectSentenceFromWaveform(sentence.id)
-                            )
+                        selectableTimelineIds[regionId]?.let { item ->
+                            val action = when (state.practiceLevel) {
+                                PracticeLevel.Sentence -> {
+                                    PracticeAction.SelectSentenceFromWaveform(item.id)
+                                }
+                                PracticeLevel.Phrase -> {
+                                    PracticeAction.SelectPhraseFromWaveform(item.id)
+                                }
+                                else -> null
+                            }
+                            action?.let(onAction)
                         }
                     },
                     onRegionLongPressed = { regionId, anchorProgress ->
                         boundaryContextMenu = null
-                        selectableSentenceIds[regionId]
+                        selectableTimelineIds[regionId]
+                            ?.takeIf { state.practiceLevel == PracticeLevel.Sentence }
                             ?.takeIf { it.id == state.activeSentenceId }
-                            ?.let { sentence ->
+                            ?.let { item ->
                                 sentenceRegionContextMenu = SentenceRegionContextMenu(
-                                    sentenceId = sentence.id,
+                                    sentenceId = item.id,
                                     anchorProgress = anchorProgress
                                 )
                             }
@@ -567,14 +632,24 @@ fun PracticeScreen(
                 displayMode = sentenceDisplayMode,
                 filter = state.sentenceFilter,
                 enabled = !state.isTimelineMutationPending,
-                intervalVisualType = intervalVisualType,
+                practiceLevel = state.practiceLevel,
+                previousParentEnabled = state.canNavigatePreviousParent,
+                nextParentEnabled = state.canNavigateNextParent,
                 onChangeDisplayMode = {
                     sentenceDisplayMode = sentenceDisplayMode.next()
                 },
                 onChangeFilter = {
                     onAction(PracticeAction.ChangeSentenceFilter(it))
                 },
-                onIntervalTypeSelected = { intervalVisualType = it },
+                onPracticeLevelSelected = {
+                    onAction(PracticeAction.ChangePracticeLevel(it))
+                },
+                onPreviousParent = {
+                    onAction(PracticeAction.PreviousParentSentence)
+                },
+                onNextParent = {
+                    onAction(PracticeAction.NextParentSentence)
+                },
                 modifier = Modifier.padding(horizontal = AppSpacing.screenContent)
             )
             LazyColumn(
@@ -584,29 +659,43 @@ fun PracticeScreen(
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.compact)
             ) {
                 items(
-                    items = filteredSentences,
-                    key = { it.id }
-                ) { sentence ->
+                    items = visibleTimelineItems,
+                    key = { timelineRegionId(state.practiceLevel, it.id) }
+                ) { item ->
                     TimedSentenceItem(
                         sentence = TimedSentence(
-                            timestamp = formatPracticeTimestamp(sentence.startTimeMs),
-                            original = sentence.originalText,
-                            translation = sentence.translatedText,
-                            startTimeMs = sentence.startTimeMs,
-                            endTimeMs = sentence.endTimeMs
+                            timestamp = formatPracticeTimestamp(item.startTimeMs),
+                            original = item.transcription,
+                            translation = item.translation,
+                            startTimeMs = item.startTimeMs,
+                            endTimeMs = item.endTimeMs
                         ),
                         showOriginal =
                             sentenceDisplayMode != SentenceDisplayMode.TimestampOnly,
                         showTranslation =
                             sentenceDisplayMode == SentenceDisplayMode.All,
-                        isActive = sentence.id == state.activeSentenceId,
-                        isHighlighted = sentence.isHighlighted,
+                        isActive = item.id == activeTimelineItemId,
+                        isHighlighted = item.isHighlighted,
                         modifier = Modifier.combinedClickable(
                             enabled = !state.isTimelineMutationPending,
                             onClick = {
-                                onAction(PracticeAction.PlaySentence(sentence.id))
+                                when (state.practiceLevel) {
+                                    PracticeLevel.Sentence -> {
+                                        onAction(PracticeAction.PlaySentence(item.id))
+                                    }
+                                    PracticeLevel.Phrase -> {
+                                        onAction(PracticeAction.PlayPhrase(item.id))
+                                    }
+                                    else -> Unit
+                                }
                             },
-                            onLongClick = { openSentenceEditor(sentence.id) }
+                            onLongClick = if (
+                                state.practiceLevel == PracticeLevel.Sentence
+                            ) {
+                                { openSentenceEditor(item.id) }
+                            } else {
+                                null
+                            }
                         )
                     )
                 }
@@ -708,9 +797,9 @@ fun PracticeScreen(
 
 @Composable
 private fun IntervalTypeSelector(
-    selectedType: IntervalVisualType,
+    selectedType: PracticeLevel,
     enabled: Boolean,
-    onTypeSelected: (IntervalVisualType) -> Unit,
+    onTypeSelected: (PracticeLevel) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -745,8 +834,9 @@ private fun IntervalTypeSelector(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false }
         ) {
-            IntervalVisualType.entries.forEach { option ->
+            PracticeLevel.entries.forEach { option ->
                 DropdownMenuItem(
+                    enabled = option.isImplemented,
                     text = {
                         IntervalTypeGlyph(
                             type = option,
@@ -766,7 +856,7 @@ private fun IntervalTypeSelector(
 
 @Composable
 private fun IntervalTypeGlyph(
-    type: IntervalVisualType,
+    type: PracticeLevel,
     isSelected: Boolean,
     tint: Color,
     modifier: Modifier = Modifier
@@ -812,28 +902,29 @@ private fun IntervalTypeGlyph(
 }
 
 @Composable
-private fun PlaceholderNavigationButton(
-    direction: PlaceholderNavigationDirection,
+private fun ParentNavigationButton(
+    direction: ParentNavigationDirection,
     enabled: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     IconButton(
-        onClick = {},
+        onClick = onClick,
         enabled = enabled,
         modifier = modifier.size(48.dp)
     ) {
         Icon(
             imageVector = when (direction) {
-                PlaceholderNavigationDirection.Previous -> {
+                ParentNavigationDirection.Previous -> {
                     Icons.AutoMirrored.Filled.KeyboardArrowLeft
                 }
-                PlaceholderNavigationDirection.Next -> {
+                ParentNavigationDirection.Next -> {
                     Icons.AutoMirrored.Filled.KeyboardArrowRight
                 }
             },
             contentDescription = when (direction) {
-                PlaceholderNavigationDirection.Previous -> "Control anterior"
-                PlaceholderNavigationDirection.Next -> "Control siguiente"
+                ParentNavigationDirection.Previous -> "Oración anterior"
+                ParentNavigationDirection.Next -> "Oración siguiente"
             }
         )
     }
@@ -946,10 +1037,14 @@ private fun SentenceToolbar(
     displayMode: SentenceDisplayMode,
     filter: SentenceFilter,
     enabled: Boolean,
-    intervalVisualType: IntervalVisualType,
+    practiceLevel: PracticeLevel,
+    previousParentEnabled: Boolean,
+    nextParentEnabled: Boolean,
     onChangeDisplayMode: () -> Unit,
     onChangeFilter: (SentenceFilter) -> Unit,
-    onIntervalTypeSelected: (IntervalVisualType) -> Unit,
+    onPracticeLevelSelected: (PracticeLevel) -> Unit,
+    onPreviousParent: () -> Unit,
+    onNextParent: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var filterMenuExpanded by remember { mutableStateOf(false) }
@@ -962,22 +1057,32 @@ private fun SentenceToolbar(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
-            text = "Oraciones",
+            text = when (practiceLevel) {
+                PracticeLevel.Sentence -> "Oraciones"
+                PracticeLevel.Phrase -> "Frases"
+                else -> "Elementos"
+            },
             style = MaterialTheme.typography.titleMedium
         )
         Row {
-            PlaceholderNavigationButton(
-                direction = PlaceholderNavigationDirection.Previous,
-                enabled = enabled
+            ParentNavigationButton(
+                direction = ParentNavigationDirection.Previous,
+                enabled = enabled &&
+                    practiceLevel == PracticeLevel.Phrase &&
+                    previousParentEnabled,
+                onClick = onPreviousParent
             )
-            PlaceholderNavigationButton(
-                direction = PlaceholderNavigationDirection.Next,
-                enabled = enabled
+            ParentNavigationButton(
+                direction = ParentNavigationDirection.Next,
+                enabled = enabled &&
+                    practiceLevel == PracticeLevel.Phrase &&
+                    nextParentEnabled,
+                onClick = onNextParent
             )
             IntervalTypeSelector(
-                selectedType = intervalVisualType,
+                selectedType = practiceLevel,
                 enabled = enabled,
-                onTypeSelected = onIntervalTypeSelected
+                onTypeSelected = onPracticeLevelSelected
             )
             IconButton(
                 enabled = enabled,
@@ -1000,7 +1105,7 @@ private fun SentenceToolbar(
             }
             Box {
                 IconButton(
-                    enabled = enabled,
+                    enabled = enabled && practiceLevel == PracticeLevel.Sentence,
                     onClick = { filterMenuExpanded = true }
                 ) {
                     Icon(
@@ -1052,17 +1157,7 @@ private enum class SentenceDisplayMode {
     }
 }
 
-private enum class IntervalVisualType(
-    val number: Int,
-    val subscript: String
-) {
-    One(number = 1, subscript = "₁"),
-    Two(number = 2, subscript = "₂"),
-    Three(number = 3, subscript = "₃"),
-    Four(number = 4, subscript = "₄")
-}
-
-private enum class PlaceholderNavigationDirection {
+private enum class ParentNavigationDirection {
     Previous,
     Next
 }
@@ -1099,7 +1194,18 @@ private fun boundaryMarkerId(leftSentenceId: Long, rightSentenceId: Long): Strin
     return "boundary:$leftSentenceId:$rightSentenceId"
 }
 
-private fun sentenceRegionId(sentenceId: Long): String = "sentence:$sentenceId"
+private fun timelineRegionId(level: PracticeLevel, itemId: Long): String {
+    return "${level.name}:$itemId"
+}
+
+private data class PracticeTimelineItemUi(
+    val id: Long,
+    val startTimeMs: Long,
+    val endTimeMs: Long,
+    val transcription: String,
+    val translation: String,
+    val isHighlighted: Boolean
+)
 
 private data class SentenceRegionContextMenu(
     val sentenceId: Long,

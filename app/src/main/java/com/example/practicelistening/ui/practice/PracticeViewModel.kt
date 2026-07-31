@@ -6,7 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.practicelistening.domain.model.ListeningContent
+import com.example.practicelistening.domain.model.Phrase
 import com.example.practicelistening.domain.model.Sentence
+import com.example.practicelistening.domain.timeline.PhraseTimeline
 import com.example.practicelistening.domain.timeline.SentenceTimeline
 import com.example.practicelistening.domain.timeline.SentenceTimingPolicy
 import com.example.practicelistening.data.repository.PracticeRepository
@@ -39,6 +41,7 @@ class PracticeViewModel(
     private var waveformJob: Job? = null
     private var selectedContentId: Long? = null
     private var focusedSentenceId: Long? = null
+    private var focusedPhraseId: Long? = null
     private var cursorBoundaryTimeMs: Long? = null
     private var pendingPlaybackReset: PlaybackResetTarget? = null
     private var isUserSeeking = false
@@ -64,6 +67,7 @@ class PracticeViewModel(
         if (contentChanged) {
             audioPlayer.setTimelineMutationPending(false)
             focusedSentenceId = null
+            focusedPhraseId = null
             waveformRegionSelectionId = null
             cursorBoundaryTimeMs = null
             pendingPlaybackReset = null
@@ -91,9 +95,18 @@ class PracticeViewModel(
             PracticeAction.NextSentence -> navigateToNextBoundary()
             PracticeAction.NextSentenceAndPlay -> playNextSentence()
             is PracticeAction.PlaySentence -> playSentence(action.sentenceId)
+            is PracticeAction.PlayPhrase -> playPhrase(action.phraseId)
             is PracticeAction.SelectSentenceFromWaveform -> {
                 selectSentenceFromWaveform(action.sentenceId)
             }
+            is PracticeAction.SelectPhraseFromWaveform -> {
+                selectPhraseFromWaveform(action.phraseId)
+            }
+            is PracticeAction.ChangePracticeLevel -> {
+                changePracticeLevel(action.level)
+            }
+            PracticeAction.PreviousParentSentence -> navigateParentSentence(-1)
+            PracticeAction.NextParentSentence -> navigateParentSentence(1)
             is PracticeAction.ToggleSentenceHighlight -> {
                 toggleSentenceHighlight(action.sentenceId)
             }
@@ -145,7 +158,8 @@ class PracticeViewModel(
                 }
                 val filteredFallbackSentence = activeSentenceBeforeUpdate
                     ?.takeIf {
-                        stateBeforeUpdate.selectedWaveformMarker !is
+                        stateBeforeUpdate.practiceLevel == PracticeLevel.Sentence &&
+                            stateBeforeUpdate.selectedWaveformMarker !is
                             WaveformMarkerSelection.SentenceBoundary &&
                             !stateBeforeUpdate.sentenceFilter.includes(it)
                     }
@@ -190,6 +204,7 @@ class PracticeViewModel(
                         state.copy(
                             content = practice.content,
                             sentences = sentences,
+                            phrases = practice.phrases,
                             selectedWaveformMarker = validateMarkerSelection(
                                 state.selectedWaveformMarker,
                                 sentences
@@ -300,6 +315,11 @@ class PracticeViewModel(
 
     private fun togglePlayback() {
         val state = _uiState.value
+        if (state.practiceLevel == PracticeLevel.Phrase) {
+            togglePhrasePlayback(state)
+            return
+        }
+        if (state.practiceLevel != PracticeLevel.Sentence) return
         if (state.isTimelineMutationPending) {
             playAfterTimelineMutation = !playAfterTimelineMutation
             return
@@ -355,6 +375,107 @@ class PracticeViewModel(
         }
     }
 
+    private fun changePracticeLevel(level: PracticeLevel) {
+        val state = _uiState.value
+        if (state.practiceLevel == level) return
+        if (!level.isImplemented) {
+            _uiState.update {
+                it.copy(userMessage = "Este nivel todavía no está disponible")
+            }
+            return
+        }
+
+        pausePlayback()
+        focusedPhraseId = null
+        cursorBoundaryTimeMs = null
+        waveformRegionSelectionId = null
+        val parent = state.sentences.firstOrNull { it.id == state.activeSentenceId }
+            ?: SentenceTimeline.sentenceAt(state.sentences, state.currentPositionMs)
+            ?: state.sentences.firstOrNull()
+
+        _uiState.update {
+            deriveState(
+                it.copy(
+                    practiceLevel = level,
+                    activeSentenceId = parent?.id,
+                    activePhraseId = null,
+                    selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
+                    isDraggingWaveformMarker = false
+                )
+            )
+        }
+
+        when (level) {
+            PracticeLevel.Sentence -> {
+                val sentence = parent ?: return
+                focusedSentenceId = sentence.id
+                moveToSentenceById(sentence.id, shouldPlay = false)
+            }
+            PracticeLevel.Phrase -> {
+                val sentence = parent ?: return
+                focusedSentenceId = sentence.id
+                val phrase = PhraseTimeline.phrasesForSentence(
+                    phrases = _uiState.value.phrases,
+                    sentenceId = sentence.id
+                ).let { phrases ->
+                    PhraseTimeline.phraseAt(phrases, state.currentPositionMs)
+                        ?: phrases.firstOrNull()
+                }
+                if (phrase != null) {
+                    moveToPhrase(
+                        phrase = phrase,
+                        shouldPlay = false,
+                        focusParentWindow = true
+                    )
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun navigateParentSentence(direction: Int) {
+        val state = _uiState.value
+        if (
+            state.practiceLevel != PracticeLevel.Phrase ||
+            state.isTimelineMutationPending
+        ) {
+            return
+        }
+        val currentIndex = state.sentences.indexOfFirst {
+            it.id == state.activeSentenceId
+        }
+        val parent = state.sentences.getOrNull(currentIndex + direction) ?: return
+        val phrases = PhraseTimeline.phrasesForSentence(state.phrases, parent.id)
+        val phrase = phrases.firstOrNull()
+
+        pausePlayback()
+        focusedSentenceId = parent.id
+        focusedPhraseId = phrase?.id
+        cursorBoundaryTimeMs = phrase?.startTimeMs ?: parent.startTimeMs
+        if (phrase != null) {
+            moveToPhrase(
+                phrase = phrase,
+                shouldPlay = false,
+                focusParentWindow = true
+            )
+        } else {
+            _uiState.update {
+                deriveState(
+                    it.copy(
+                        activeSentenceId = parent.id,
+                        activePhraseId = null,
+                        currentPositionMs = parent.startTimeMs,
+                        waveformCursorPositionMs = parent.startTimeMs,
+                        waveformWindowMs = (parent.endTimeMs - parent.startTimeMs)
+                            .coerceAtLeast(MIN_WAVEFORM_WINDOW_MS),
+                        waveformWindowStartMs = parent.startTimeMs
+                    )
+                )
+            }
+            audioPlayer.seekTo(parent.startTimeMs, playWhenReady = false)
+        }
+    }
+
     private fun changeSentenceFilter(filter: SentenceFilter) {
         val state = _uiState.value
         if (state.sentenceFilter == filter || state.isTimelineMutationPending) return
@@ -406,6 +527,10 @@ class PracticeViewModel(
 
     private fun playPreviousSentence() {
         val state = _uiState.value
+        if (state.practiceLevel == PracticeLevel.Phrase) {
+            playPreviousPhrase(state)
+            return
+        }
         if (!state.isPrepared || state.isTimelineMutationPending) return
         val target = SentenceTimeline.previousPlaybackTarget(
             visibleSentences = state.visibleSentences,
@@ -417,6 +542,10 @@ class PracticeViewModel(
 
     private fun playNextSentence() {
         val state = _uiState.value
+        if (state.practiceLevel == PracticeLevel.Phrase) {
+            playNextPhrase(state)
+            return
+        }
         if (!state.isPrepared || state.isTimelineMutationPending) return
         val target = SentenceTimeline.nextPlaybackTarget(
             visibleSentences = state.visibleSentences,
@@ -427,12 +556,20 @@ class PracticeViewModel(
     }
 
     private fun navigateToPreviousBoundary() {
+        if (_uiState.value.practiceLevel == PracticeLevel.Phrase) {
+            navigatePhraseBoundary(previous = true)
+            return
+        }
         navigateToBoundary { sentences, positionMs ->
             SentenceTimeline.previousBoundaryTime(sentences, positionMs)
         }
     }
 
     private fun navigateToNextBoundary() {
+        if (_uiState.value.practiceLevel == PracticeLevel.Phrase) {
+            navigatePhraseBoundary(previous = false)
+            return
+        }
         navigateToBoundary { sentences, positionMs ->
             SentenceTimeline.nextBoundaryTime(sentences, positionMs)
         }
@@ -479,6 +616,153 @@ class PracticeViewModel(
         playSentenceAt(index)
     }
 
+    private fun playPhrase(phraseId: Long) {
+        val phrase = _uiState.value.activeSentencePhrases.firstOrNull {
+            it.id == phraseId
+        } ?: return
+        moveToPhrase(phrase, shouldPlay = true)
+    }
+
+    private fun togglePhrasePlayback(state: PracticeUiState) {
+        if (state.isTimelineMutationPending || !state.canPlayCurrentSentence) return
+        if (state.isPlaybackRequested) {
+            audioPlayer.pause()
+            return
+        }
+        val phrase = state.activeSentencePhrases.firstOrNull {
+            it.id == state.activePhraseId
+        } ?: return
+        val pausedRange = audioPlayer.state.value.playbackRange
+        val canResume = pausedRange?.last == phrase.endTimeMs &&
+            state.currentPositionMs >= phrase.startTimeMs &&
+            state.currentPositionMs < phrase.endTimeMs
+        moveToPhrase(
+            phrase = phrase,
+            shouldPlay = true,
+            playbackStartMs = if (canResume) {
+                state.currentPositionMs
+            } else {
+                phrase.startTimeMs
+            }
+        )
+    }
+
+    private fun playPreviousPhrase(state: PracticeUiState) {
+        if (!state.isPrepared || state.isTimelineMutationPending) return
+        val target = PhraseTimeline.previousPlaybackTarget(
+            phrases = state.activeSentencePhrases,
+            activePhraseId = state.activePhraseId,
+            positionMs = effectiveCursorPosition(state)
+        ) ?: return
+        moveToPhrase(target, shouldPlay = true)
+    }
+
+    private fun playNextPhrase(state: PracticeUiState) {
+        if (!state.isPrepared || state.isTimelineMutationPending) return
+        val target = PhraseTimeline.nextPlaybackTarget(
+            phrases = state.activeSentencePhrases,
+            activePhraseId = state.activePhraseId,
+            positionMs = effectiveCursorPosition(state)
+        ) ?: return
+        moveToPhrase(target, shouldPlay = true)
+    }
+
+    private fun navigatePhraseBoundary(previous: Boolean) {
+        val state = _uiState.value
+        if (!state.isPrepared || state.isTimelineMutationPending) return
+        val phrases = state.activeSentencePhrases
+        val positionMs = effectiveCursorPosition(state)
+        val target = if (previous) {
+            PhraseTimeline.previousBoundaryTime(phrases, positionMs)
+        } else {
+            PhraseTimeline.nextBoundaryTime(phrases, positionMs)
+        } ?: return
+        val phrase = PhraseTimeline.phraseAt(phrases, target)
+            ?: phrases.lastOrNull { it.endTimeMs == target }
+
+        stopMarkerAutoScroll()
+        pausePlayback()
+        focusedPhraseId = phrase?.id
+        cursorBoundaryTimeMs = target
+        isUserSeeking = false
+        resumeAfterUserSeek = false
+        _uiState.update { currentState ->
+            deriveState(
+                currentState.copy(
+                    currentPositionMs = target,
+                    waveformCursorPositionMs = target,
+                    activePhraseId = phrase?.id,
+                    selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
+                    isDraggingWaveformMarker = false
+                )
+            )
+        }
+        audioPlayer.seekTo(target, playWhenReady = false)
+    }
+
+    private fun moveToPhrase(
+        phrase: Phrase,
+        shouldPlay: Boolean,
+        playbackStartMs: Long = phrase.startTimeMs,
+        focusParentWindow: Boolean = false
+    ) {
+        val state = _uiState.value
+        val parent = state.sentences.firstOrNull { it.id == phrase.sentenceId } ?: return
+        val parentWindowDuration = (parent.endTimeMs - parent.startTimeMs)
+            .coerceAtLeast(MIN_WAVEFORM_WINDOW_MS)
+        stopMarkerAutoScroll()
+        isWaveformViewportManuallyPositioned = false
+        waveformRegionSelectionId = null
+        focusedSentenceId = parent.id
+        focusedPhraseId = phrase.id
+        cursorBoundaryTimeMs = phrase.startTimeMs.takeUnless { shouldPlay }
+        isUserSeeking = false
+        resumeAfterUserSeek = false
+        _uiState.update { currentState ->
+            deriveState(
+                currentState.copy(
+                    currentPositionMs = playbackStartMs,
+                    waveformCursorPositionMs = playbackStartMs,
+                    activeSentenceId = parent.id,
+                    activePhraseId = phrase.id,
+                    selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
+                    isDraggingWaveformMarker = false,
+                    waveformWindowMs = if (focusParentWindow) {
+                        parentWindowDuration
+                    } else {
+                        currentState.waveformWindowMs
+                    },
+                    waveformWindowStartMs = if (focusParentWindow) {
+                        parent.startTimeMs
+                    } else {
+                        WaveformViewport.keepPositionVisible(
+                            positionMs = playbackStartMs,
+                            currentStartMs = currentState.waveformWindowStartMs,
+                            windowDurationMs = currentState.waveformWindowMs,
+                            mediaDurationMs = currentState.durationMs
+                        )
+                    }
+                )
+            )
+        }
+        if (shouldPlay) {
+            cursorBoundaryTimeMs = null
+            audioPlayer.playRange(
+                startMs = playbackStartMs,
+                endMs = phrase.endTimeMs
+            )
+        } else {
+            audioPlayer.seekTo(phrase.startTimeMs, playWhenReady = false)
+        }
+    }
+
+    private fun selectPhraseFromWaveform(phraseId: Long) {
+        val phrase = _uiState.value.activeSentencePhrases.firstOrNull {
+            it.id == phraseId
+        } ?: return
+        moveToPhrase(phrase, shouldPlay = false)
+    }
+
     private fun selectSentenceFromWaveform(sentenceId: Long) {
         val state = _uiState.value
         val sentence = state.visibleSentences.firstOrNull {
@@ -491,6 +775,7 @@ class PracticeViewModel(
         isWaveformViewportManuallyPositioned = false
         waveformRegionSelectionId = sentence.id
         focusedSentenceId = sentence.id
+        focusedPhraseId = null
         cursorBoundaryTimeMs = sentence.startTimeMs
         _uiState.update { currentState ->
             deriveState(
@@ -639,6 +924,7 @@ class PracticeViewModel(
         isWaveformViewportManuallyPositioned = false
         waveformRegionSelectionId = null
         focusedSentenceId = sentence.id
+        focusedPhraseId = null
         cursorBoundaryTimeMs = sentence.startTimeMs.takeUnless { shouldPlay }
         isUserSeeking = false
         resumeAfterUserSeek = false
@@ -648,6 +934,7 @@ class PracticeViewModel(
                     currentPositionMs = sentence.startTimeMs,
                     waveformCursorPositionMs = sentence.startTimeMs,
                     activeSentenceId = sentence.id,
+                    activePhraseId = null,
                     selectedWaveformMarker = selectedMarker,
                     isDraggingWaveformMarker = false,
                     waveformWindowStartMs = WaveformViewport.centeredStart(
@@ -703,6 +990,7 @@ class PracticeViewModel(
             audioPlayer.pause()
             isUserSeeking = true
             focusedSentenceId = null
+            focusedPhraseId = null
             cursorBoundaryTimeMs = null
         }
         val target = positionMs.coerceIn(0L, state.durationMs)
@@ -1151,6 +1439,9 @@ class PracticeViewModel(
     }
 
     private fun deriveState(state: PracticeUiState): PracticeUiState {
+        if (state.practiceLevel == PracticeLevel.Phrase) {
+            return derivePhraseState(state)
+        }
         val visibleSentences = state.visibleSentences
         val candidateActiveId = focusedSentenceId?.takeIf { focusedId ->
             state.sentences.any { it.id == focusedId }
@@ -1188,7 +1479,56 @@ class PracticeViewModel(
                 previousPlaybackTarget != null,
             canPlayNext = state.isPrepared &&
                 !state.isTimelineMutationPending &&
-                nextPlaybackTarget != null
+                nextPlaybackTarget != null,
+            activePhraseId = null,
+            canNavigatePreviousParent = false,
+            canNavigateNextParent = false
+        )
+    }
+
+    private fun derivePhraseState(state: PracticeUiState): PracticeUiState {
+        val parentId = focusedSentenceId?.takeIf { focusedId ->
+            state.sentences.any { it.id == focusedId }
+        } ?: state.activeSentenceId?.takeIf { activeId ->
+            state.sentences.any { it.id == activeId }
+        } ?: SentenceTimeline.sentenceAt(state.sentences, state.currentPositionMs)?.id
+        val parentIndex = state.sentences.indexOfFirst { it.id == parentId }
+        val phrases = parentId?.let { PhraseTimeline.phrasesForSentence(state.phrases, it) }
+            .orEmpty()
+        val activePhrase = focusedPhraseId?.let { focusedId ->
+            phrases.firstOrNull { it.id == focusedId }
+        } ?: state.activePhraseId?.let { activeId ->
+            phrases.firstOrNull { it.id == activeId }
+        } ?: PhraseTimeline.phraseAt(phrases, state.currentPositionMs)
+            ?: phrases.firstOrNull()
+        val effectivePosition = effectiveCursorPosition(state)
+        val previousPlaybackTarget = PhraseTimeline.previousPlaybackTarget(
+            phrases = phrases,
+            activePhraseId = activePhrase?.id,
+            positionMs = effectivePosition
+        )
+        val nextPlaybackTarget = PhraseTimeline.nextPlaybackTarget(
+            phrases = phrases,
+            activePhraseId = activePhrase?.id,
+            positionMs = effectivePosition
+        )
+        return state.copy(
+            activeSentenceId = parentId,
+            activePhraseId = activePhrase?.id,
+            canNavigatePrevious = state.isPrepared &&
+                !state.isTimelineMutationPending &&
+                PhraseTimeline.previousBoundaryTime(phrases, effectivePosition) != null,
+            canNavigateNext = state.isPrepared &&
+                !state.isTimelineMutationPending &&
+                PhraseTimeline.nextBoundaryTime(phrases, effectivePosition) != null,
+            canPlayPrevious = state.isPrepared &&
+                !state.isTimelineMutationPending &&
+                previousPlaybackTarget != null,
+            canPlayNext = state.isPrepared &&
+                !state.isTimelineMutationPending &&
+                nextPlaybackTarget != null,
+            canNavigatePreviousParent = parentIndex > 0,
+            canNavigateNextParent = parentIndex >= 0 && parentIndex < state.sentences.lastIndex
         )
     }
 
@@ -1221,6 +1561,7 @@ class PracticeViewModel(
         waveformJob = null
         selectedContentId = null
         focusedSentenceId = null
+        focusedPhraseId = null
         waveformRegionSelectionId = null
         cursorBoundaryTimeMs = null
         pendingPlaybackReset = null
