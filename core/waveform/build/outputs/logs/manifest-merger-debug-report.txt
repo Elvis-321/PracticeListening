@@ -1,16 +1,16 @@
 -- Merging decision tree log ---
 manifest
-ADDED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest8601508697769948909.xml:2:13-83
-INJECTED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest8601508697769948909.xml:2:13-83
+ADDED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest12660886705825512976.xml:2:13-83
+INJECTED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest12660886705825512976.xml:2:13-83
 	package
-		INJECTED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest8601508697769948909.xml
+		INJECTED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest12660886705825512976.xml
 	xmlns:android
-		ADDED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest8601508697769948909.xml:2:23-81
+		ADDED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest12660886705825512976.xml:2:23-81
 uses-sdk
-INJECTED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest8601508697769948909.xml reason: use-sdk injection requested
-INJECTED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest8601508697769948909.xml
-INJECTED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest8601508697769948909.xml
+INJECTED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest12660886705825512976.xml reason: use-sdk injection requested
+INJECTED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest12660886705825512976.xml
+INJECTED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest12660886705825512976.xml
 	android:targetSdkVersion
-		INJECTED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest8601508697769948909.xml
+		INJECTED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest12660886705825512976.xml
 	android:minSdkVersion
-		INJECTED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest8601508697769948909.xml
+		INJECTED from /home/elvis/AndroidStudioProjects/PracticeListening/core/waveform/build/intermediates/tmp/ProcessLibraryManifest/debug/tempAndroidManifest12660886705825512976.xml

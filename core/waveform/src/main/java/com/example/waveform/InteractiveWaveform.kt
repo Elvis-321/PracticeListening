@@ -443,6 +443,9 @@ fun InteractiveWaveform(
                 }
         ) {
             val centerY = size.height / 2
+            val markerFrameInset = MARKER_FRAME_INSET_DP.dp.toPx()
+            val markerTop = markerFrameInset
+            val markerBottom = (size.height - markerFrameInset).coerceAtLeast(markerTop)
             val amplitudeStartX = size.width * amplitudeStartProgress.coerceIn(0f, 1f)
             val amplitudeEndX = size.width * amplitudeEndProgress.coerceIn(0f, 1f)
             val amplitudeWidth = (amplitudeEndX - amplitudeStartX).coerceAtLeast(0f)
@@ -492,27 +495,34 @@ fun InteractiveWaveform(
             }
 
             intervalMarkers.forEach { marker ->
-                val markerX = size.width * marker.coerceIn(0f, 1f)
+                val markerX = (size.width * marker.coerceIn(0f, 1f)).coerceIn(
+                    markerFrameInset,
+                    (size.width - markerFrameInset).coerceAtLeast(markerFrameInset)
+                )
                 drawLine(
                     color = intervalColor,
-                    start = androidx.compose.ui.geometry.Offset(markerX, 0f),
-                    end = androidx.compose.ui.geometry.Offset(markerX, size.height),
+                    start = androidx.compose.ui.geometry.Offset(markerX, markerTop),
+                    end = androidx.compose.ui.geometry.Offset(markerX, markerBottom),
                     strokeWidth = 2f,
                     cap = StrokeCap.Round
                 )
             }
 
             cursorProgress?.takeIf { it in 0f..1f }?.let { progress ->
-                val cursorX = size.width * progress
+                val rawCursorX = size.width * progress
+                val cursorX = rawCursorX.coerceIn(
+                    markerFrameInset,
+                    (size.width - markerFrameInset).coerceAtLeast(markerFrameInset)
+                )
                 val overlapsInterval = intervalMarkers.any { intervalProgress ->
-                    abs(size.width * intervalProgress.coerceIn(0f, 1f) - cursorX) <=
+                    abs(size.width * intervalProgress.coerceIn(0f, 1f) - rawCursorX) <=
                         CURSOR_INTERVAL_OVERLAP_TOLERANCE_DP.dp.toPx()
                 }
                 if (!overlapsInterval) {
                     drawLine(
                         color = color,
-                        start = androidx.compose.ui.geometry.Offset(cursorX, 0f),
-                        end = androidx.compose.ui.geometry.Offset(cursorX, size.height),
+                        start = androidx.compose.ui.geometry.Offset(cursorX, markerTop),
+                        end = androidx.compose.ui.geometry.Offset(cursorX, markerBottom),
                         strokeWidth = 4f,
                         cap = StrokeCap.Round
                     )
@@ -520,7 +530,12 @@ fun InteractiveWaveform(
             }
 
             interactiveMarkers.firstOrNull { it.isSelected }?.let { marker ->
-                val markerX = size.width * marker.progress.coerceIn(0f, 1f)
+                val markerX = (
+                    size.width * marker.progress.coerceIn(0f, 1f)
+                ).coerceIn(
+                    markerFrameInset,
+                    (size.width - markerFrameInset).coerceAtLeast(markerFrameInset)
+                )
                 val markerBaseColor = when (marker.type) {
                     WaveformMarkerType.Cursor -> color
                     WaveformMarkerType.Boundary -> intervalColor
@@ -528,30 +543,31 @@ fun InteractiveWaveform(
                 val halfTriangleWidth = 9.dp.toPx()
                 val triangleHeight = 15.dp.toPx()
                 val triangleLeft = (markerX - halfTriangleWidth).coerceIn(
-                    0f,
-                    (size.width - halfTriangleWidth * 2).coerceAtLeast(0f)
+                    markerFrameInset,
+                    (
+                        size.width - markerFrameInset - halfTriangleWidth * 2
+                    ).coerceAtLeast(markerFrameInset)
                 )
                 val triangleRight = (
                     triangleLeft + halfTriangleWidth * 2
-                ).coerceAtMost(size.width)
+                ).coerceAtMost(size.width - markerFrameInset)
                 val trianglePath = Path().apply {
-                    moveTo(triangleLeft, 1.dp.toPx())
-                    lineTo(triangleRight, 1.dp.toPx())
-                    lineTo(markerX, triangleHeight)
+                    moveTo(triangleLeft, markerTop)
+                    lineTo(triangleRight, markerTop)
+                    lineTo(markerX, markerTop + triangleHeight)
                     close()
                 }
-                if (marker.type == WaveformMarkerType.Cursor) {
-                    drawPath(
-                        path = trianglePath,
-                        color = markerBaseColor,
-                        style = Stroke(width = 2.dp.toPx())
-                    )
-                } else {
+                if (marker.type == WaveformMarkerType.Boundary) {
                     drawPath(
                         path = trianglePath,
                         color = markerBaseColor
                     )
                 }
+                drawPath(
+                    path = trianglePath,
+                    color = markerBaseColor,
+                    style = Stroke(width = 2.dp.toPx())
+                )
             }
         }
     }
@@ -657,6 +673,7 @@ private const val MIN_WINDOW_MS = 500L
 private const val MAX_WINDOW_MS = 600_000L
 private const val AMPLITUDE_VISUAL_GAIN = 2.2f
 private const val ZOOM_SENSITIVITY = 4.5
+private const val MARKER_FRAME_INSET_DP = 3f
 private const val MARKER_HIT_RADIUS_DP = 16.5f
 private const val TRIANGLE_TOUCH_WIDTH_DP = 33
 private const val TRIANGLE_TOUCH_HEIGHT_DP = 30
