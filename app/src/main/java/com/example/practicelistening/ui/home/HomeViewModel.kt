@@ -55,6 +55,31 @@ class HomeViewModel(
         }
     }
 
+    fun importPlisten(uri: Uri) {
+        if (_uiState.value.importProgress != null) return
+        viewModelScope.launch {
+            runCatching {
+                repository.importPlisten(uri) { progress ->
+                    _uiState.update { it.copy(importProgress = progress) }
+                }
+            }.onSuccess { imported ->
+                _uiState.update {
+                    it.copy(
+                        importProgress = null,
+                        message = "${imported.title} importada correctamente"
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        importProgress = null,
+                        message = error.message ?: "No se pudo importar el .plisten"
+                    )
+                }
+            }
+        }
+    }
+
     fun updateContent(content: ListeningContent) {
         viewModelScope.launch {
             repository.updateContent(content)

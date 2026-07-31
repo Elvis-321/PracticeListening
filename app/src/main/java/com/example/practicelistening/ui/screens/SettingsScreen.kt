@@ -64,6 +64,7 @@ fun SettingsScreen(
     themePreference: ThemePreference,
     onThemeModeSelected: (ThemeMode) -> Unit,
     onThemePaletteSelected: (ThemePalette) -> Unit,
+    onImportPlisten: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var expandedSections by remember {
@@ -99,7 +100,9 @@ fun SettingsScreen(
                             onPaletteSelected = onThemePaletteSelected
                         )
                         SettingsSection.Sync -> SynchronizationContent()
-                        SettingsSection.ImportExport -> ImportExportContent()
+                        SettingsSection.ImportExport -> ImportExportContent(
+                            onImportPlisten = onImportPlisten
+                        )
                         SettingsSection.Playback -> PlaybackContent()
                         SettingsSection.Audio -> AudioContent()
                         SettingsSection.Languages -> LanguagesContent()
@@ -370,9 +373,9 @@ private fun SynchronizationContent() {
 }
 
 @Composable
-private fun ImportExportContent() {
+private fun ImportExportContent(onImportPlisten: () -> Unit) {
     OutlinedButton(
-        onClick = {},
+        onClick = onImportPlisten,
         modifier = Modifier.fillMaxWidth()
     ) {
         Icon(
@@ -385,12 +388,13 @@ private fun ImportExportContent() {
         )
     }
     Text(
-        text = "Seleccionar un audio y su archivo JSON de transcripción",
+        text = "Seleccionar una práctica empaquetada en un archivo .plisten",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     OutlinedButton(
         onClick = {},
+        enabled = false,
         modifier = Modifier.fillMaxWidth()
     ) {
         Icon(
@@ -403,7 +407,7 @@ private fun ImportExportContent() {
         )
     }
     Text(
-        text = "Guardar una práctica y sus datos en archivos externos",
+        text = "La exportación se habilitará en el siguiente paso",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )

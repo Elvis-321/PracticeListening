@@ -1,8 +1,11 @@
 package com.example.practicelistening.domain.importing
 
 enum class MediaImportStage {
+    ReadingPackage,
+    ValidatingPackage,
     Copying,
-    ProcessingWaveform
+    ProcessingWaveform,
+    SavingDatabase
 }
 
 data class MediaImportProgress(

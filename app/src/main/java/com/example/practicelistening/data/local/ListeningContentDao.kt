@@ -85,6 +85,57 @@ interface ListeningContentDao {
         return contentId
     }
 
+    @Transaction
+    suspend fun insertNormalizedContent(
+        content: ListeningContentEntity,
+        sentences: List<NormalizedSentenceDraft>
+    ): Long {
+        require(sentences.isNotEmpty()) {
+            "El contenido normalizado debe tener al menos una oración"
+        }
+        val contentId = insertContent(content)
+        sentences.forEach { sentence ->
+            val sentenceId = insertSentence(
+                SentenceEntity(
+                    contentId = contentId,
+                    originalText = sentence.originalText,
+                    translatedText = sentence.translatedText,
+                    isHighlighted = sentence.isHighlighted,
+                    startTimeMs = sentence.startTimeMs,
+                    endTimeMs = sentence.endTimeMs,
+                    position = sentence.position
+                )
+            )
+            sentence.phrases.forEach { phrase ->
+                val phraseId = insertPhrase(
+                    PhraseEntity(
+                        sentenceId = sentenceId,
+                        transcriptionText = phrase.transcriptionText,
+                        translationText = phrase.translationText,
+                        startTimeMs = phrase.startTimeMs,
+                        endTimeMs = phrase.endTimeMs,
+                        position = phrase.position
+                    )
+                )
+                if (phrase.words.isNotEmpty()) {
+                    insertWords(
+                        phrase.words.map { word ->
+                            AudioWordEntity(
+                                phraseId = phraseId,
+                                transcriptionText = word.transcriptionText,
+                                startTimeMs = word.startTimeMs,
+                                endTimeMs = word.endTimeMs,
+                                position = word.position,
+                                confidence = word.confidence
+                            )
+                        }
+                    )
+                }
+            }
+        }
+        return contentId
+    }
+
     @Update
     suspend fun updateContent(content: ListeningContentEntity)
 

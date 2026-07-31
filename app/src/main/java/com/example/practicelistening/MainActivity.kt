@@ -141,6 +141,11 @@ fun PracticeListeningApp(
     ) { uri ->
         uri?.let(homeViewModel::importContent)
     }
+    val plistenPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let(homeViewModel::importPlisten)
+    }
 
     LaunchedEffect(homeState.message) {
         val message = homeState.message ?: return@LaunchedEffect
@@ -173,6 +178,9 @@ fun PracticeListeningApp(
             onThemePaletteSelected = onThemePaletteSelected,
             onAddPractice = {
                 filePicker.launch(arrayOf("audio/*", "video/*"))
+            },
+            onImportPlisten = {
+                plistenPicker.launch(arrayOf("*/*"))
             },
             onUpdateContent = homeViewModel::updateContent,
             onDeleteContent = homeViewModel::deleteContent,
@@ -242,6 +250,7 @@ private fun NavigationScreen(
     onThemeModeSelected: (ThemeMode) -> Unit,
     onThemePaletteSelected: (ThemePalette) -> Unit,
     onAddPractice: () -> Unit,
+    onImportPlisten: () -> Unit,
     onUpdateContent: (ListeningContent) -> Unit,
     onDeleteContent: (ListeningContent) -> Unit,
     onContentSelected: (ListeningContent) -> Unit,
@@ -271,6 +280,7 @@ private fun NavigationScreen(
             themePreference = themePreference,
             onThemeModeSelected = onThemeModeSelected,
             onThemePaletteSelected = onThemePaletteSelected,
+            onImportPlisten = onImportPlisten,
             modifier = modifier
         )
     }

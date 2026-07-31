@@ -336,6 +336,67 @@ class ListeningContentDaoTest {
         )
     }
 
+    @Test
+    fun insertNormalizedContent_insertsSentencesPhrasesAndWordsAtomically() = runBlocking {
+        val contentId = dao.insertNormalizedContent(
+            content = ListeningContentEntity(
+                title = "Paquete importado",
+                mediaUri = "file:///test.mp3",
+                mediaType = "AUDIO",
+                mediaMimeType = "audio/mpeg",
+                durationMs = 1_000L,
+                languageCode = "en",
+                transcriptionText = "hello world",
+                translationText = "hola mundo"
+            ),
+            sentences = listOf(
+                NormalizedSentenceDraft(
+                    originalText = "hello world",
+                    translatedText = "hola mundo",
+                    isHighlighted = true,
+                    startTimeMs = 0L,
+                    endTimeMs = 1_000L,
+                    position = 0,
+                    phrases = listOf(
+                        NormalizedPhraseDraft(
+                            transcriptionText = "hello world",
+                            translationText = "hola mundo",
+                            startTimeMs = 0L,
+                            endTimeMs = 1_000L,
+                            position = 0,
+                            words = listOf(
+                                NormalizedWordDraft(
+                                    transcriptionText = "hello",
+                                    startTimeMs = 0L,
+                                    endTimeMs = 400L,
+                                    position = 0,
+                                    confidence = 0.99f
+                                ),
+                                NormalizedWordDraft(
+                                    transcriptionText = "world",
+                                    startTimeMs = 500L,
+                                    endTimeMs = 900L,
+                                    position = 1,
+                                    confidence = null
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        )
+
+        val sentence = dao.getSentences(contentId).single()
+        val phrase = dao.getPhrases(sentence.id).single()
+        val words = dao.getWords(phrase.id)
+        assertTrue(sentence.isHighlighted)
+        assertEquals("hello world", phrase.transcriptionText)
+        assertEquals(listOf("hello", "world"), words.map { it.transcriptionText })
+        assertEquals(listOf(0, 1), words.map { it.position })
+        assertEquals(0.99f, words.first().confidence)
+        assertNull(words.last().confidence)
+    }
+
     private fun sentence(
         contentId: Long,
         originalText: String,

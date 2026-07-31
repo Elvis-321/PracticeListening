@@ -140,8 +140,11 @@ fun MediaImportProgressDialog(progress: MediaImportProgress) {
             ) {
                 Text(
                     text = when (progress.stage) {
+                        MediaImportStage.ReadingPackage -> "Leyendo paquete .plisten…"
+                        MediaImportStage.ValidatingPackage -> "Validando contenido…"
                         MediaImportStage.Copying -> "Copiando archivo…"
                         MediaImportStage.ProcessingWaveform -> "Procesando onda de sonido…"
+                        MediaImportStage.SavingDatabase -> "Guardando práctica…"
                     },
                     modifier = Modifier.fillMaxWidth()
                 )

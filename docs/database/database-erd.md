@@ -108,6 +108,22 @@ validan en el repositorio y se aplican dentro de transacciones Room.
 - `mediaUri` y `waveformUri` son rutas internas de la instalación y no forman
   parte del JSON portable.
 
+### Importación implementada
+
+La importación desde **Ajustes → Importar**:
+
+1. abre un único archivo `.plisten` mediante el selector de documentos;
+2. limita la cantidad y el tamaño descomprimido de las entradas y rechaza rutas
+   absolutas, duplicadas o que intenten salir de la carpeta temporal;
+3. valida `formatVersion`, `schemaVersion`, MIME, SHA-256, posiciones,
+   intervalos y relaciones entre oración, frase y palabra;
+4. copia el medio al almacenamiento privado y regenera su archivo `.wf`;
+5. inserta el grafo normalizado completo dentro de una transacción Room;
+6. elimina los archivos copiados si el procesamiento o la transacción fallan.
+
+Una importación nunca reemplaza otra práctica. Si el título ya existe, se crea
+una copia independiente con un sufijo como `(2)`.
+
 ## Correspondencia de tipos
 
 Room almacena los valores Kotlin de la siguiente manera:
