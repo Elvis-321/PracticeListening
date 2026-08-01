@@ -5,6 +5,7 @@ package com.example.practicelistening.domain.timeline
  */
 object SentenceTimingPolicy {
     const val MINIMUM_SENTENCE_DURATION_MS = 100L
+    const val MINIMUM_PHRASE_DURATION_MS = 20L
     const val MINIMUM_WORD_DURATION_MS = 20L
     private const val MAXIMUM_PREVIOUS_RESTART_THRESHOLD_MS = 300L
     private const val MINIMUM_BOUNDARY_SNAP_TOLERANCE_MS = 40L

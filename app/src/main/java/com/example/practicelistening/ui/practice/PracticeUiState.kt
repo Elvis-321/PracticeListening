@@ -151,6 +151,23 @@ sealed interface WaveformMarkerSelection {
         val focusWordId: Long
             get() = startingWordId ?: requireNotNull(endingWordId)
     }
+
+    data class PhraseBoundary(
+        val endingPhraseId: Long? = null,
+        val startingPhraseId: Long? = null
+    ) : WaveformMarkerSelection {
+        init {
+            require(endingPhraseId != null || startingPhraseId != null) {
+                "A phrase boundary must contain at least one role"
+            }
+        }
+
+        val isShared: Boolean
+            get() = endingPhraseId != null && startingPhraseId != null
+
+        val focusPhraseId: Long
+            get() = startingPhraseId ?: requireNotNull(endingPhraseId)
+    }
 }
 
 const val DEFAULT_WAVEFORM_WINDOW_MS = 10_000L

@@ -56,6 +56,53 @@ object PhraseTimeline {
         return boundaryTimes(phrases).firstOrNull { it > positionMs }
     }
 
+    fun sharedBoundaryBounds(
+        phrases: List<Phrase>,
+        endingPhraseId: Long,
+        startingPhraseId: Long,
+        minimumPhraseDurationMs: Long
+    ): LongRange? {
+        val leftIndex = phrases.indexOfFirst { it.id == endingPhraseId }
+        if (leftIndex < 0) return null
+        val left = phrases[leftIndex]
+        val right = phrases.getOrNull(leftIndex + 1)
+            ?.takeIf { it.id == startingPhraseId }
+            ?: return null
+        val minimum = left.startTimeMs + minimumPhraseDurationMs
+        val maximum = right.endTimeMs - minimumPhraseDurationMs
+        return if (minimum > maximum) null else minimum..maximum
+    }
+
+    fun startBoundaryBounds(
+        phrases: List<Phrase>,
+        phraseId: Long,
+        outerMinimumTimeMs: Long,
+        minimumPhraseDurationMs: Long
+    ): LongRange? {
+        val index = phrases.indexOfFirst { it.id == phraseId }
+        if (index < 0) return null
+        val phrase = phrases[index]
+        val minimum = phrases.getOrNull(index - 1)?.endTimeMs
+            ?: outerMinimumTimeMs
+        val maximum = phrase.endTimeMs - minimumPhraseDurationMs
+        return if (minimum > maximum) null else minimum..maximum
+    }
+
+    fun endBoundaryBounds(
+        phrases: List<Phrase>,
+        phraseId: Long,
+        outerMaximumTimeMs: Long,
+        minimumPhraseDurationMs: Long
+    ): LongRange? {
+        val index = phrases.indexOfFirst { it.id == phraseId }
+        if (index < 0) return null
+        val phrase = phrases[index]
+        val minimum = phrase.startTimeMs + minimumPhraseDurationMs
+        val maximum = phrases.getOrNull(index + 1)?.startTimeMs
+            ?: outerMaximumTimeMs
+        return if (minimum > maximum) null else minimum..maximum
+    }
+
     private fun pivotIndex(
         phrases: List<Phrase>,
         activePhraseId: Long?,

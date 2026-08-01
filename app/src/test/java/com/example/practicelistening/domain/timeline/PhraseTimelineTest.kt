@@ -99,6 +99,30 @@ class PhraseTimelineTest {
         assertNull(PhraseTimeline.nextBoundaryTime(sentencePhrases, 1_700L))
     }
 
+    @Test
+    fun boundaryBounds_allowOuterEdgesBeyondTheCurrentSentenceLimits() {
+        val sentencePhrases = PhraseTimeline.phrasesForSentence(phrases, 10L)
+
+        assertEquals(
+            20L..1_000L,
+            PhraseTimeline.endBoundaryBounds(sentencePhrases, 1L, 2_000L, 20L)
+        )
+        assertEquals(
+            1_000L..1_680L,
+            PhraseTimeline.startBoundaryBounds(sentencePhrases, 2L, -200L, 20L)
+        )
+    }
+
+    @Test
+    fun sharedBoundaryBounds_preserveBothPhraseDurations() {
+        val sentencePhrases = PhraseTimeline.phrasesForSentence(phrases, 10L)
+
+        assertEquals(
+            20L..1_680L,
+            PhraseTimeline.sharedBoundaryBounds(sentencePhrases, 1L, 2L, 20L)
+        )
+    }
+
     private fun phrase(
         id: Long,
         sentenceId: Long,

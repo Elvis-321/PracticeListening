@@ -181,6 +181,12 @@ interface ListeningContentDao {
     @Query("UPDATE sentences SET startTimeMs = :startTimeMs WHERE id = :sentenceId")
     suspend fun updateSentenceStartValue(sentenceId: Long, startTimeMs: Long)
 
+    @Query("UPDATE phrases SET endTimeMs = :endTimeMs WHERE id = :phraseId")
+    suspend fun updatePhraseEndValue(phraseId: Long, endTimeMs: Long)
+
+    @Query("UPDATE phrases SET startTimeMs = :startTimeMs WHERE id = :phraseId")
+    suspend fun updatePhraseStartValue(phraseId: Long, startTimeMs: Long)
+
     @Query("UPDATE audio_words SET endTimeMs = :endTimeMs WHERE id = :wordId")
     suspend fun updateWordEndValue(wordId: Long, endTimeMs: Long)
 
@@ -231,7 +237,9 @@ interface ListeningContentDao {
         leftSentenceId: Long,
         rightSentenceId: Long,
         requestedTimeMs: Long,
-        minimumSentenceDurationMs: Long
+        minimumSentenceDurationMs: Long,
+        minimumPhraseDurationMs: Long,
+        minimumWordDurationMs: Long
     ): Boolean {
         val leftSentence = getSentence(leftSentenceId) ?: return false
         val rightSentence = getSentence(rightSentenceId) ?: return false
@@ -239,47 +247,37 @@ interface ListeningContentDao {
             rightSentence.position == leftSentence.position + 1
         if (!areAdjacent) return false
 
-        val minimumTime = leftSentence.startTimeMs + minimumSentenceDurationMs
-        val maximumTime = rightSentence.endTimeMs - minimumSentenceDurationMs
-        if (minimumTime > maximumTime) return false
-
-        val boundaryTimeMs = requestedTimeMs.coerceIn(minimumTime, maximumTime)
         val leftPhrases = getPhrases(leftSentence.id)
         val rightPhrases = getPhrases(rightSentence.id)
         val leftEdgePhrase = leftPhrases.lastOrNull()
         val rightEdgePhrase = rightPhrases.firstOrNull()
-
-        val wouldCrossLeftPhrase = leftEdgePhrase != null && (
-            boundaryTimeMs <= leftEdgePhrase.startTimeMs ||
-                leftPhrases.dropLast(1).any { it.endTimeMs > boundaryTimeMs }
-            )
-        val wouldCrossRightPhrase = rightEdgePhrase != null && (
-            boundaryTimeMs >= rightEdgePhrase.endTimeMs ||
-                rightPhrases.drop(1).any { it.startTimeMs < boundaryTimeMs }
-            )
-        if (wouldCrossLeftPhrase || wouldCrossRightPhrase) return false
-
-        if (
-            leftEdgePhrase != null &&
-            getWords(leftEdgePhrase.id).any { it.endTimeMs > boundaryTimeMs }
-        ) {
-            return false
-        }
-        if (
-            rightEdgePhrase != null &&
-            getWords(rightEdgePhrase.id).any { it.startTimeMs < boundaryTimeMs }
-        ) {
-            return false
-        }
+        val leftWords = leftEdgePhrase?.let { getWords(it.id) }.orEmpty()
+        val rightWords = rightEdgePhrase?.let { getWords(it.id) }.orEmpty()
+        val leftEdgeWord = leftWords.lastOrNull()
+        val rightEdgeWord = rightWords.firstOrNull()
+        val minimumTime = listOfNotNull(
+            leftSentence.startTimeMs + minimumSentenceDurationMs,
+            leftPhrases.dropLast(1).maxOfOrNull { it.endTimeMs },
+            leftEdgePhrase?.let { it.startTimeMs + minimumPhraseDurationMs },
+            leftWords.dropLast(1).maxOfOrNull { it.endTimeMs },
+            leftEdgeWord?.let { it.startTimeMs + minimumWordDurationMs }
+        ).max()
+        val maximumTime = listOfNotNull(
+            rightSentence.endTimeMs - minimumSentenceDurationMs,
+            rightPhrases.drop(1).minOfOrNull { it.startTimeMs },
+            rightEdgePhrase?.let { it.endTimeMs - minimumPhraseDurationMs },
+            rightWords.drop(1).minOfOrNull { it.startTimeMs },
+            rightEdgeWord?.let { it.endTimeMs - minimumWordDurationMs }
+        ).min()
+        if (minimumTime > maximumTime) return false
+        val boundaryTimeMs = requestedTimeMs.coerceIn(minimumTime, maximumTime)
 
         updateSentenceEndValue(leftSentence.id, boundaryTimeMs)
         updateSentenceStartValue(rightSentence.id, boundaryTimeMs)
-        leftEdgePhrase?.let {
-            updatePhrase(it.copy(endTimeMs = boundaryTimeMs))
-        }
-        rightEdgePhrase?.let {
-            updatePhrase(it.copy(startTimeMs = boundaryTimeMs))
-        }
+        leftEdgePhrase?.let { updatePhraseEndValue(it.id, boundaryTimeMs) }
+        rightEdgePhrase?.let { updatePhraseStartValue(it.id, boundaryTimeMs) }
+        leftEdgeWord?.let { updateWordEndValue(it.id, boundaryTimeMs) }
+        rightEdgeWord?.let { updateWordStartValue(it.id, boundaryTimeMs) }
         return true
     }
 
@@ -287,7 +285,9 @@ interface ListeningContentDao {
     suspend fun moveSentenceEnd(
         sentenceId: Long,
         requestedTimeMs: Long,
-        minimumSentenceDurationMs: Long
+        minimumSentenceDurationMs: Long,
+        minimumPhraseDurationMs: Long,
+        minimumWordDurationMs: Long
     ): Boolean {
         val sentence = getSentence(sentenceId) ?: return false
         val content = getContent(sentence.contentId) ?: return false
@@ -295,28 +295,25 @@ interface ListeningContentDao {
         val sentenceIndex = sentences.indexOfFirst { it.id == sentence.id }
         if (sentenceIndex < 0) return false
 
-        val minimumTime = sentence.startTimeMs + minimumSentenceDurationMs
         val maximumTime = sentences.getOrNull(sentenceIndex + 1)?.startTimeMs
             ?: content.durationMs
+        val phrases = getPhrases(sentence.id)
+        val edgePhrase = phrases.lastOrNull()
+        val words = edgePhrase?.let { getWords(it.id) }.orEmpty()
+        val edgeWord = words.lastOrNull()
+        val minimumTime = listOfNotNull(
+            sentence.startTimeMs + minimumSentenceDurationMs,
+            phrases.dropLast(1).maxOfOrNull { it.endTimeMs },
+            edgePhrase?.let { it.startTimeMs + minimumPhraseDurationMs },
+            words.dropLast(1).maxOfOrNull { it.endTimeMs },
+            edgeWord?.let { it.startTimeMs + minimumWordDurationMs }
+        ).max()
         if (minimumTime > maximumTime) return false
         val boundaryTimeMs = requestedTimeMs.coerceIn(minimumTime, maximumTime)
 
-        val phrases = getPhrases(sentence.id)
-        val edgePhrase = phrases.lastOrNull()
-        val wouldCrossPhrase = edgePhrase != null && (
-            boundaryTimeMs <= edgePhrase.startTimeMs ||
-                phrases.dropLast(1).any { it.endTimeMs > boundaryTimeMs }
-            )
-        if (wouldCrossPhrase) return false
-        if (
-            edgePhrase != null &&
-            getWords(edgePhrase.id).any { it.endTimeMs > boundaryTimeMs }
-        ) {
-            return false
-        }
-
         updateSentenceEndValue(sentence.id, boundaryTimeMs)
-        edgePhrase?.let { updatePhrase(it.copy(endTimeMs = boundaryTimeMs)) }
+        edgePhrase?.let { updatePhraseEndValue(it.id, boundaryTimeMs) }
+        edgeWord?.let { updateWordEndValue(it.id, boundaryTimeMs) }
         return true
     }
 
@@ -324,7 +321,9 @@ interface ListeningContentDao {
     suspend fun moveSentenceStart(
         sentenceId: Long,
         requestedTimeMs: Long,
-        minimumSentenceDurationMs: Long
+        minimumSentenceDurationMs: Long,
+        minimumPhraseDurationMs: Long,
+        minimumWordDurationMs: Long
     ): Boolean {
         val sentence = getSentence(sentenceId) ?: return false
         val sentences = getSentences(sentence.contentId)
@@ -332,26 +331,140 @@ interface ListeningContentDao {
         if (sentenceIndex < 0) return false
 
         val minimumTime = sentences.getOrNull(sentenceIndex - 1)?.endTimeMs ?: 0L
-        val maximumTime = sentence.endTimeMs - minimumSentenceDurationMs
+        val phrases = getPhrases(sentence.id)
+        val edgePhrase = phrases.firstOrNull()
+        val words = edgePhrase?.let { getWords(it.id) }.orEmpty()
+        val edgeWord = words.firstOrNull()
+        val maximumTime = listOfNotNull(
+            sentence.endTimeMs - minimumSentenceDurationMs,
+            phrases.drop(1).minOfOrNull { it.startTimeMs },
+            edgePhrase?.let { it.endTimeMs - minimumPhraseDurationMs },
+            words.drop(1).minOfOrNull { it.startTimeMs },
+            edgeWord?.let { it.endTimeMs - minimumWordDurationMs }
+        ).min()
         if (minimumTime > maximumTime) return false
         val boundaryTimeMs = requestedTimeMs.coerceIn(minimumTime, maximumTime)
 
-        val phrases = getPhrases(sentence.id)
-        val edgePhrase = phrases.firstOrNull()
-        val wouldCrossPhrase = edgePhrase != null && (
-            boundaryTimeMs >= edgePhrase.endTimeMs ||
-                phrases.drop(1).any { it.startTimeMs < boundaryTimeMs }
-            )
-        if (wouldCrossPhrase) return false
-        if (
-            edgePhrase != null &&
-            getWords(edgePhrase.id).any { it.startTimeMs < boundaryTimeMs }
-        ) {
-            return false
-        }
-
         updateSentenceStartValue(sentence.id, boundaryTimeMs)
-        edgePhrase?.let { updatePhrase(it.copy(startTimeMs = boundaryTimeMs)) }
+        edgePhrase?.let { updatePhraseStartValue(it.id, boundaryTimeMs) }
+        edgeWord?.let { updateWordStartValue(it.id, boundaryTimeMs) }
+        return true
+    }
+
+    @Transaction
+    suspend fun movePhraseBoundary(
+        endingPhraseId: Long,
+        startingPhraseId: Long,
+        requestedTimeMs: Long,
+        minimumPhraseDurationMs: Long,
+        minimumWordDurationMs: Long
+    ): Boolean {
+        val endingPhrase = getPhrase(endingPhraseId) ?: return false
+        val startingPhrase = getPhrase(startingPhraseId) ?: return false
+        val areAdjacent = endingPhrase.sentenceId == startingPhrase.sentenceId &&
+            startingPhrase.position == endingPhrase.position + 1
+        if (!areAdjacent) return false
+        val endingWords = getWords(endingPhrase.id)
+        val startingWords = getWords(startingPhrase.id)
+        val endingWord = endingWords.lastOrNull()
+        val startingWord = startingWords.firstOrNull()
+        val minimumTime = listOfNotNull(
+            endingPhrase.startTimeMs + minimumPhraseDurationMs,
+            endingWords.dropLast(1).maxOfOrNull { it.endTimeMs },
+            endingWord?.let { it.startTimeMs + minimumWordDurationMs }
+        ).max()
+        val maximumTime = listOfNotNull(
+            startingPhrase.endTimeMs - minimumPhraseDurationMs,
+            startingWords.drop(1).minOfOrNull { it.startTimeMs },
+            startingWord?.let { it.endTimeMs - minimumWordDurationMs }
+        ).min()
+        if (minimumTime > maximumTime) return false
+        val boundaryTimeMs = requestedTimeMs.coerceIn(minimumTime, maximumTime)
+        updatePhraseEndValue(endingPhrase.id, boundaryTimeMs)
+        updatePhraseStartValue(startingPhrase.id, boundaryTimeMs)
+        endingWord?.let { updateWordEndValue(it.id, boundaryTimeMs) }
+        startingWord?.let { updateWordStartValue(it.id, boundaryTimeMs) }
+        return true
+    }
+
+    @Transaction
+    suspend fun movePhraseEnd(
+        phraseId: Long,
+        requestedTimeMs: Long,
+        minimumSentenceDurationMs: Long,
+        minimumPhraseDurationMs: Long,
+        minimumWordDurationMs: Long
+    ): Boolean {
+        val phrase = getPhrase(phraseId) ?: return false
+        val sentence = getSentence(phrase.sentenceId) ?: return false
+        val content = getContent(sentence.contentId) ?: return false
+        val phrases = getPhrases(sentence.id)
+        val phraseIndex = phrases.indexOfFirst { it.id == phrase.id }
+        if (phraseIndex < 0) return false
+        val isLastPhrase = phraseIndex == phrases.lastIndex
+        val sentences = getSentences(sentence.contentId)
+        val sentenceIndex = sentences.indexOfFirst { it.id == sentence.id }
+        if (sentenceIndex < 0) return false
+        val words = getWords(phrase.id)
+        val edgeWord = words.lastOrNull()
+        val minimumTime = listOfNotNull(
+            phrase.startTimeMs + minimumPhraseDurationMs,
+            words.dropLast(1).maxOfOrNull { it.endTimeMs },
+            edgeWord?.let { it.startTimeMs + minimumWordDurationMs },
+            (sentence.startTimeMs + minimumSentenceDurationMs).takeIf {
+                isLastPhrase
+            }
+        ).max()
+        val maximumTime = phrases.getOrNull(phraseIndex + 1)?.startTimeMs
+            ?: sentences.getOrNull(sentenceIndex + 1)?.startTimeMs
+            ?: content.durationMs
+        if (minimumTime > maximumTime) return false
+        val boundaryTimeMs = requestedTimeMs.coerceIn(minimumTime, maximumTime)
+        updatePhraseEndValue(phrase.id, boundaryTimeMs)
+        edgeWord?.let { updateWordEndValue(it.id, boundaryTimeMs) }
+        if (isLastPhrase) {
+            updateSentenceEndValue(sentence.id, boundaryTimeMs)
+        }
+        return true
+    }
+
+    @Transaction
+    suspend fun movePhraseStart(
+        phraseId: Long,
+        requestedTimeMs: Long,
+        minimumSentenceDurationMs: Long,
+        minimumPhraseDurationMs: Long,
+        minimumWordDurationMs: Long
+    ): Boolean {
+        val phrase = getPhrase(phraseId) ?: return false
+        val sentence = getSentence(phrase.sentenceId) ?: return false
+        val phrases = getPhrases(sentence.id)
+        val phraseIndex = phrases.indexOfFirst { it.id == phrase.id }
+        if (phraseIndex < 0) return false
+        val isFirstPhrase = phraseIndex == 0
+        val sentences = getSentences(sentence.contentId)
+        val sentenceIndex = sentences.indexOfFirst { it.id == sentence.id }
+        if (sentenceIndex < 0) return false
+        val words = getWords(phrase.id)
+        val edgeWord = words.firstOrNull()
+        val minimumTime = phrases.getOrNull(phraseIndex - 1)?.endTimeMs
+            ?: sentences.getOrNull(sentenceIndex - 1)?.endTimeMs
+            ?: 0L
+        val maximumTime = listOfNotNull(
+            phrase.endTimeMs - minimumPhraseDurationMs,
+            words.drop(1).minOfOrNull { it.startTimeMs },
+            edgeWord?.let { it.endTimeMs - minimumWordDurationMs },
+            (sentence.endTimeMs - minimumSentenceDurationMs).takeIf {
+                isFirstPhrase
+            }
+        ).min()
+        if (minimumTime > maximumTime) return false
+        val boundaryTimeMs = requestedTimeMs.coerceIn(minimumTime, maximumTime)
+        updatePhraseStartValue(phrase.id, boundaryTimeMs)
+        edgeWord?.let { updateWordStartValue(it.id, boundaryTimeMs) }
+        if (isFirstPhrase) {
+            updateSentenceStartValue(sentence.id, boundaryTimeMs)
+        }
         return true
     }
 
@@ -381,6 +494,8 @@ interface ListeningContentDao {
     suspend fun moveWordEnd(
         wordId: Long,
         requestedTimeMs: Long,
+        minimumSentenceDurationMs: Long,
+        minimumPhraseDurationMs: Long,
         minimumWordDurationMs: Long
     ): Boolean {
         val word = getWord(wordId) ?: return false
@@ -388,14 +503,36 @@ interface ListeningContentDao {
         val words = getWords(word.phraseId)
         val index = words.indexOfFirst { it.id == word.id }
         if (index < 0) return false
-        val minimumTime = word.startTimeMs + minimumWordDurationMs
+        val sentence = getSentence(phrase.sentenceId) ?: return false
+        val content = getContent(sentence.contentId) ?: return false
+        val phrases = getPhrases(sentence.id)
+        val phraseIndex = phrases.indexOfFirst { it.id == phrase.id }
+        if (phraseIndex < 0) return false
+        val sentences = getSentences(sentence.contentId)
+        val sentenceIndex = sentences.indexOfFirst { it.id == sentence.id }
+        if (sentenceIndex < 0) return false
+        val isLastWord = index == words.lastIndex
+        val isLastPhrase = phraseIndex == phrases.lastIndex
+        val minimumTime = listOfNotNull(
+            word.startTimeMs + minimumWordDurationMs,
+            (phrase.startTimeMs + minimumPhraseDurationMs).takeIf { isLastWord },
+            (sentence.startTimeMs + minimumSentenceDurationMs).takeIf {
+                isLastWord && isLastPhrase
+            }
+        ).max()
         val maximumTime = words.getOrNull(index + 1)?.startTimeMs
-            ?: phrase.endTimeMs
+            ?: phrases.getOrNull(phraseIndex + 1)?.startTimeMs
+            ?: sentences.getOrNull(sentenceIndex + 1)?.startTimeMs
+            ?: content.durationMs
         if (minimumTime > maximumTime) return false
-        updateWordEndValue(
-            word.id,
-            requestedTimeMs.coerceIn(minimumTime, maximumTime)
-        )
+        val boundaryTimeMs = requestedTimeMs.coerceIn(minimumTime, maximumTime)
+        updateWordEndValue(word.id, boundaryTimeMs)
+        if (isLastWord) {
+            updatePhraseEndValue(phrase.id, boundaryTimeMs)
+            if (isLastPhrase) {
+                updateSentenceEndValue(sentence.id, boundaryTimeMs)
+            }
+        }
         return true
     }
 
@@ -403,6 +540,8 @@ interface ListeningContentDao {
     suspend fun moveWordStart(
         wordId: Long,
         requestedTimeMs: Long,
+        minimumSentenceDurationMs: Long,
+        minimumPhraseDurationMs: Long,
         minimumWordDurationMs: Long
     ): Boolean {
         val word = getWord(wordId) ?: return false
@@ -410,14 +549,35 @@ interface ListeningContentDao {
         val words = getWords(word.phraseId)
         val index = words.indexOfFirst { it.id == word.id }
         if (index < 0) return false
+        val sentence = getSentence(phrase.sentenceId) ?: return false
+        val phrases = getPhrases(sentence.id)
+        val phraseIndex = phrases.indexOfFirst { it.id == phrase.id }
+        if (phraseIndex < 0) return false
+        val sentences = getSentences(sentence.contentId)
+        val sentenceIndex = sentences.indexOfFirst { it.id == sentence.id }
+        if (sentenceIndex < 0) return false
+        val isFirstWord = index == 0
+        val isFirstPhrase = phraseIndex == 0
         val minimumTime = words.getOrNull(index - 1)?.endTimeMs
-            ?: phrase.startTimeMs
-        val maximumTime = word.endTimeMs - minimumWordDurationMs
+            ?: phrases.getOrNull(phraseIndex - 1)?.endTimeMs
+            ?: sentences.getOrNull(sentenceIndex - 1)?.endTimeMs
+            ?: 0L
+        val maximumTime = listOfNotNull(
+            word.endTimeMs - minimumWordDurationMs,
+            (phrase.endTimeMs - minimumPhraseDurationMs).takeIf { isFirstWord },
+            (sentence.endTimeMs - minimumSentenceDurationMs).takeIf {
+                isFirstWord && isFirstPhrase
+            }
+        ).min()
         if (minimumTime > maximumTime) return false
-        updateWordStartValue(
-            word.id,
-            requestedTimeMs.coerceIn(minimumTime, maximumTime)
-        )
+        val boundaryTimeMs = requestedTimeMs.coerceIn(minimumTime, maximumTime)
+        updateWordStartValue(word.id, boundaryTimeMs)
+        if (isFirstWord) {
+            updatePhraseStartValue(phrase.id, boundaryTimeMs)
+            if (isFirstPhrase) {
+                updateSentenceStartValue(sentence.id, boundaryTimeMs)
+            }
+        }
         return true
     }
 

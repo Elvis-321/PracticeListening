@@ -397,7 +397,7 @@ class ListeningContentDaoTest {
         dao.insertPhrase(phrase(leftId, "Left", 0L, 1_000L, 0))
         dao.insertPhrase(phrase(rightId, "Right", 1_000L, 2_000L, 0))
 
-        assertTrue(dao.moveSentenceEnd(leftId, 800L, 100L))
+        assertTrue(dao.moveSentenceEnd(leftId, 800L, 100L, 20L, 20L))
 
         assertEquals(800L, dao.getSentence(leftId)?.endTimeMs)
         assertEquals(1_000L, dao.getSentence(rightId)?.startTimeMs)
@@ -423,7 +423,7 @@ class ListeningContentDaoTest {
         dao.insertPhrase(phrase(leftId, "Left", 0L, 1_000L, 0))
         dao.insertPhrase(phrase(rightId, "Right", 1_000L, 2_000L, 0))
 
-        assertTrue(dao.moveSentenceStart(rightId, 1_200L, 100L))
+        assertTrue(dao.moveSentenceStart(rightId, 1_200L, 100L, 20L, 20L))
 
         assertEquals(1_000L, dao.getSentence(leftId)?.endTimeMs)
         assertEquals(1_200L, dao.getSentence(rightId)?.startTimeMs)
@@ -456,17 +456,58 @@ class ListeningContentDaoTest {
         val leftId = initialWords[0].id
         val rightId = initialWords[1].id
 
-        assertTrue(dao.moveWordEnd(leftId, 400L, 20L))
+        assertTrue(dao.moveWordEnd(leftId, 400L, 100L, 20L, 20L))
         assertEquals(400L, dao.getWord(leftId)?.endTimeMs)
         assertEquals(500L, dao.getWord(rightId)?.startTimeMs)
 
-        assertTrue(dao.moveWordStart(rightId, 600L, 20L))
+        assertTrue(dao.moveWordStart(rightId, 600L, 100L, 20L, 20L))
         assertEquals(400L, dao.getWord(leftId)?.endTimeMs)
         assertEquals(600L, dao.getWord(rightId)?.startTimeMs)
 
         assertTrue(dao.moveWordBoundary(leftId, rightId, 550L, 20L))
         assertEquals(550L, dao.getWord(leftId)?.endTimeMs)
         assertEquals(550L, dao.getWord(rightId)?.startTimeMs)
+    }
+
+    @Test
+    fun outerBoundaries_propagateAcrossWordPhraseAndSentence() = runBlocking {
+        val contentId = dao.insertContent(
+            ListeningContentEntity(
+                title = "Jerarquía",
+                mediaUri = "file:///test.mp3",
+                mediaType = "AUDIO",
+                durationMs = 1_000L
+            )
+        )
+        val sentenceId = dao.insertSentence(
+            sentence(contentId, "One two", "", false, 100L, 900L, 0)
+        )
+        val phraseId = dao.insertPhrase(
+            phrase(sentenceId, "One two", 100L, 900L, 0)
+        )
+        dao.insertWords(
+            listOf(
+                word(phraseId, "one", 100L, 400L, 0),
+                word(phraseId, "two", 500L, 900L, 1)
+            )
+        )
+        val words = dao.getWords(phraseId)
+        val firstWordId = words.first().id
+        val lastWordId = words.last().id
+
+        assertTrue(dao.moveWordStart(firstWordId, 80L, 100L, 20L, 20L))
+        assertHierarchyStart(sentenceId, phraseId, firstWordId, 80L)
+        assertTrue(dao.movePhraseStart(phraseId, 60L, 100L, 20L, 20L))
+        assertHierarchyStart(sentenceId, phraseId, firstWordId, 60L)
+        assertTrue(dao.moveSentenceStart(sentenceId, 40L, 100L, 20L, 20L))
+        assertHierarchyStart(sentenceId, phraseId, firstWordId, 40L)
+
+        assertTrue(dao.moveWordEnd(lastWordId, 920L, 100L, 20L, 20L))
+        assertHierarchyEnd(sentenceId, phraseId, lastWordId, 920L)
+        assertTrue(dao.movePhraseEnd(phraseId, 940L, 100L, 20L, 20L))
+        assertHierarchyEnd(sentenceId, phraseId, lastWordId, 940L)
+        assertTrue(dao.moveSentenceEnd(sentenceId, 960L, 100L, 20L, 20L))
+        assertHierarchyEnd(sentenceId, phraseId, lastWordId, 960L)
     }
 
     @Test
@@ -575,4 +616,26 @@ class ListeningContentDaoTest {
         endTimeMs = endTimeMs,
         position = position
     )
+
+    private suspend fun assertHierarchyStart(
+        sentenceId: Long,
+        phraseId: Long,
+        wordId: Long,
+        expectedTimeMs: Long
+    ) {
+        assertEquals(expectedTimeMs, dao.getSentence(sentenceId)?.startTimeMs)
+        assertEquals(expectedTimeMs, dao.getPhrase(phraseId)?.startTimeMs)
+        assertEquals(expectedTimeMs, dao.getWord(wordId)?.startTimeMs)
+    }
+
+    private suspend fun assertHierarchyEnd(
+        sentenceId: Long,
+        phraseId: Long,
+        wordId: Long,
+        expectedTimeMs: Long
+    ) {
+        assertEquals(expectedTimeMs, dao.getSentence(sentenceId)?.endTimeMs)
+        assertEquals(expectedTimeMs, dao.getPhrase(phraseId)?.endTimeMs)
+        assertEquals(expectedTimeMs, dao.getWord(wordId)?.endTimeMs)
+    }
 }

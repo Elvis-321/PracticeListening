@@ -52,7 +52,10 @@ class PracticeRepository(
             rightSentenceId = rightSentenceId,
             requestedTimeMs = timeMs,
             minimumSentenceDurationMs =
-                SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS
+                SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS,
+            minimumPhraseDurationMs =
+                SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS,
+            minimumWordDurationMs = SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
         )
     }
 
@@ -61,7 +64,10 @@ class PracticeRepository(
             sentenceId = sentenceId,
             requestedTimeMs = timeMs,
             minimumSentenceDurationMs =
-                SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS
+                SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS,
+            minimumPhraseDurationMs =
+                SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS,
+            minimumWordDurationMs = SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
         )
     }
 
@@ -70,7 +76,49 @@ class PracticeRepository(
             sentenceId = sentenceId,
             requestedTimeMs = timeMs,
             minimumSentenceDurationMs =
-                SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS
+                SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS,
+            minimumPhraseDurationMs =
+                SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS,
+            minimumWordDurationMs = SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
+        )
+    }
+
+    suspend fun movePhraseBoundary(
+        endingPhraseId: Long,
+        startingPhraseId: Long,
+        timeMs: Long
+    ): Boolean {
+        return dao.movePhraseBoundary(
+            endingPhraseId = endingPhraseId,
+            startingPhraseId = startingPhraseId,
+            requestedTimeMs = timeMs,
+            minimumPhraseDurationMs =
+                SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS,
+            minimumWordDurationMs = SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
+        )
+    }
+
+    suspend fun movePhraseEnd(phraseId: Long, timeMs: Long): Boolean {
+        return dao.movePhraseEnd(
+            phraseId = phraseId,
+            requestedTimeMs = timeMs,
+            minimumSentenceDurationMs =
+                SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS,
+            minimumPhraseDurationMs =
+                SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS,
+            minimumWordDurationMs = SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
+        )
+    }
+
+    suspend fun movePhraseStart(phraseId: Long, timeMs: Long): Boolean {
+        return dao.movePhraseStart(
+            phraseId = phraseId,
+            requestedTimeMs = timeMs,
+            minimumSentenceDurationMs =
+                SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS,
+            minimumPhraseDurationMs =
+                SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS,
+            minimumWordDurationMs = SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
         )
     }
 
@@ -91,6 +139,10 @@ class PracticeRepository(
         return dao.moveWordEnd(
             wordId = wordId,
             requestedTimeMs = timeMs,
+            minimumSentenceDurationMs =
+                SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS,
+            minimumPhraseDurationMs =
+                SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS,
             minimumWordDurationMs = SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
         )
     }
@@ -99,6 +151,10 @@ class PracticeRepository(
         return dao.moveWordStart(
             wordId = wordId,
             requestedTimeMs = timeMs,
+            minimumSentenceDurationMs =
+                SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS,
+            minimumPhraseDurationMs =
+                SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS,
             minimumWordDurationMs = SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
         )
     }

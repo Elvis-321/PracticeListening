@@ -48,10 +48,12 @@ class PracticeViewModel(
     private var focusedWordId: Long? = null
     private var cursorBoundaryTimeMs: Long? = null
     private var pendingPlaybackReset: PlaybackResetTarget? = null
+    private var pendingPhraseBoundaryReset: PhraseBoundaryResetTarget? = null
     private var pendingWordBoundaryReset: WordBoundaryResetTarget? = null
     private var isUserSeeking = false
     private var resumeAfterUserSeek = false
     private var persistedSentences: List<Sentence> = emptyList()
+    private var persistedPhrases: List<Phrase> = emptyList()
     private var persistedWords: List<AudioWord> = emptyList()
     private var markerAutoScrollJob: Job? = null
     private var markerAutoScrollDirection = 0
@@ -78,6 +80,7 @@ class PracticeViewModel(
             waveformRegionSelectionId = null
             cursorBoundaryTimeMs = null
             pendingPlaybackReset = null
+            pendingPhraseBoundaryReset = null
             pendingWordBoundaryReset = null
             playAfterTimelineMutation = false
             isUserSeeking = false
@@ -134,6 +137,9 @@ class PracticeViewModel(
             is PracticeAction.SeparateSentenceBoundary -> {
                 armSentenceBoundarySeparation(action.boundary)
             }
+            is PracticeAction.SeparatePhraseBoundary -> {
+                armPhraseBoundarySeparation(action.boundary)
+            }
             is PracticeAction.SeparateWordBoundary -> {
                 armWordBoundarySeparation(action.boundary)
             }
@@ -175,6 +181,7 @@ class PracticeViewModel(
                     return@collectLatest
                 }
                 persistedSentences = practice.sentences
+                persistedPhrases = practice.phrases
                 persistedWords = practice.words
                 val stateBeforeUpdate = _uiState.value
                 val activeSentenceBeforeUpdate = practice.sentences.firstOrNull {
@@ -200,7 +207,10 @@ class PracticeViewModel(
                     ?.resolve(practice.sentences)
                 val wordBoundaryResetTarget = pendingWordBoundaryReset
                 val wordBoundaryResetWord = wordBoundaryResetTarget
-                    ?.resolve(practice.words)
+                    ?.resolve(practice.words, practice.phrases, practice.sentences)
+                val phraseBoundaryResetTarget = pendingPhraseBoundaryReset
+                val phraseBoundaryResetPhrase = phraseBoundaryResetTarget
+                    ?.resolve(practice.phrases, practice.sentences)
                 audioPlayer.setNavigationSentenceIds(
                     _uiState.value.sentenceFilter
                         .apply(practice.sentences)
@@ -240,15 +250,25 @@ class PracticeViewModel(
                     } else {
                         practice.words
                     }
+                    val phrases = if (
+                        state.isDraggingWaveformMarker &&
+                        state.selectedWaveformMarker is
+                            WaveformMarkerSelection.PhraseBoundary
+                    ) {
+                        state.phrases
+                    } else {
+                        practice.phrases
+                    }
                     deriveState(
                         state.copy(
                             content = practice.content,
                             sentences = sentences,
-                            phrases = practice.phrases,
+                            phrases = phrases,
                             words = words,
                             selectedWaveformMarker = validateMarkerSelection(
                                 state.selectedWaveformMarker,
                                 sentences,
+                                phrases,
                                 words
                             )
                         )
@@ -262,6 +282,15 @@ class PracticeViewModel(
                     resetPlaybackAfterWordBoundaryMutation(
                         word = wordBoundaryResetWord,
                         target = wordBoundaryResetTarget
+                    )
+                } else if (
+                    phraseBoundaryResetTarget != null &&
+                    phraseBoundaryResetPhrase != null
+                ) {
+                    pendingPhraseBoundaryReset = null
+                    resetPlaybackAfterPhraseBoundaryMutation(
+                        phrase = phraseBoundaryResetPhrase,
+                        target = phraseBoundaryResetTarget
                     )
                 } else if (
                     playbackResetTarget != null &&
@@ -301,6 +330,8 @@ class PracticeViewModel(
                             _uiState.value.selectedWaveformMarker !is
                             WaveformMarkerSelection.SentenceBoundary &&
                             _uiState.value.selectedWaveformMarker !is
+                            WaveformMarkerSelection.PhraseBoundary &&
+                            _uiState.value.selectedWaveformMarker !is
                             WaveformMarkerSelection.WordBoundary
                         )
                 ) {
@@ -310,6 +341,7 @@ class PracticeViewModel(
                     val selectedBoundaryTime = selectedMarkerTime(
                         currentState.selectedWaveformMarker,
                         currentState.sentences,
+                        currentState.phrases,
                         currentState.words
                     )
                     val position = when {
@@ -922,7 +954,9 @@ class PracticeViewModel(
         phrase: Phrase,
         shouldPlay: Boolean,
         playbackStartMs: Long = phrase.startTimeMs,
-        focusParentWindow: Boolean = false
+        focusParentWindow: Boolean = false,
+        selectedMarker: WaveformMarkerSelection =
+            WaveformMarkerSelection.PlaybackCursor
     ) {
         val state = _uiState.value
         val parent = state.sentences.firstOrNull { it.id == phrase.sentenceId } ?: return
@@ -934,7 +968,7 @@ class PracticeViewModel(
         focusedSentenceId = parent.id
         focusedPhraseId = phrase.id
         focusedWordId = null
-        cursorBoundaryTimeMs = phrase.startTimeMs.takeUnless { shouldPlay }
+        cursorBoundaryTimeMs = playbackStartMs.takeUnless { shouldPlay }
         isUserSeeking = false
         resumeAfterUserSeek = false
         _uiState.update { currentState ->
@@ -945,7 +979,7 @@ class PracticeViewModel(
                     activeSentenceId = parent.id,
                     activePhraseId = phrase.id,
                     activeWordId = null,
-                    selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
+                    selectedWaveformMarker = selectedMarker,
                     isDraggingWaveformMarker = false,
                     waveformWindowMs = if (focusParentWindow) {
                         parentWindowDuration
@@ -972,7 +1006,7 @@ class PracticeViewModel(
                 endMs = phrase.endTimeMs
             )
         } else {
-            audioPlayer.seekTo(phrase.startTimeMs, playWhenReady = false)
+            audioPlayer.seekTo(playbackStartMs, playWhenReady = false)
         }
     }
 
@@ -995,7 +1029,7 @@ class PracticeViewModel(
         focusedSentenceId = sentence.id
         focusedPhraseId = phrase.id
         focusedWordId = word.id
-        cursorBoundaryTimeMs = word.startTimeMs.takeUnless { shouldPlay }
+        cursorBoundaryTimeMs = playbackStartMs.takeUnless { shouldPlay }
         isUserSeeking = false
         resumeAfterUserSeek = false
         _uiState.update { currentState ->
@@ -1034,7 +1068,7 @@ class PracticeViewModel(
             cursorBoundaryTimeMs = null
             audioPlayer.playRange(playbackStartMs, word.endTimeMs)
         } else {
-            audioPlayer.seekTo(word.startTimeMs, playWhenReady = false)
+            audioPlayer.seekTo(playbackStartMs, playWhenReady = false)
         }
     }
 
@@ -1331,6 +1365,33 @@ class PracticeViewModel(
         moveToWord(
             word = word,
             shouldPlay = shouldPlay,
+            playbackStartMs = target.boundaryTimeMs,
+            selectedMarker = selectedMarker
+        )
+    }
+
+    private fun resetPlaybackAfterPhraseBoundaryMutation(
+        phrase: Phrase,
+        target: PhraseBoundaryResetTarget
+    ) {
+        val shouldPlay = playAfterTimelineMutation
+        playAfterTimelineMutation = false
+        val sentencePhrases = PhraseTimeline.phrasesForSentence(
+            _uiState.value.phrases,
+            phrase.sentenceId
+        )
+        val selectedMarker = if (shouldPlay) {
+            WaveformMarkerSelection.PlaybackCursor
+        } else {
+            PhraseBoundaryMarkers.normalize(target.selection(), sentencePhrases)
+                ?: WaveformMarkerSelection.PlaybackCursor
+        }
+        audioPlayer.setTimelineMutationPending(false)
+        _uiState.update { it.copy(isTimelineMutationPending = false) }
+        moveToPhrase(
+            phrase = phrase,
+            shouldPlay = shouldPlay,
+            playbackStartMs = target.boundaryTimeMs,
             selectedMarker = selectedMarker
         )
     }
@@ -1493,6 +1554,7 @@ class PracticeViewModel(
         val validMarker = validateMarkerSelection(
             marker,
             state.sentences,
+            state.phrases,
             state.words
         ) ?: return
         stopMarkerAutoScroll()
@@ -1514,6 +1576,49 @@ class PracticeViewModel(
                         currentPositionMs = boundaryTimeMs,
                         waveformCursorPositionMs = boundaryTimeMs,
                         activeSentenceId = validMarker.focusSentenceId,
+                        isPlaying = false,
+                        isPlaybackRequested = false,
+                        selectedWaveformMarker = validMarker,
+                        isDraggingWaveformMarker = false,
+                        isWaveformBoundarySeparationArmed = false,
+                        waveformWindowStartMs = WaveformViewport.keepPositionVisible(
+                            positionMs = boundaryTimeMs,
+                            currentStartMs = currentState.waveformWindowStartMs,
+                            windowDurationMs = currentState.waveformWindowMs,
+                            mediaDurationMs = currentState.durationMs
+                        )
+                    )
+                )
+            }
+            audioPlayer.seekTo(boundaryTimeMs, playWhenReady = false)
+            return
+        }
+        if (validMarker is WaveformMarkerSelection.PhraseBoundary) {
+            val boundaryTimeMs = PhraseBoundaryMarkers.timeMs(
+                validMarker,
+                state.phrases
+            ) ?: return
+            val phrase = state.phrases.firstOrNull {
+                it.id == validMarker.focusPhraseId
+            } ?: return
+            val sentence = state.sentences.firstOrNull {
+                it.id == phrase.sentenceId
+            } ?: return
+            isUserSeeking = false
+            resumeAfterUserSeek = false
+            focusedSentenceId = sentence.id
+            focusedPhraseId = phrase.id
+            focusedWordId = null
+            cursorBoundaryTimeMs = boundaryTimeMs
+            pausePlayback()
+            _uiState.update { currentState ->
+                deriveState(
+                    currentState.copy(
+                        currentPositionMs = boundaryTimeMs,
+                        waveformCursorPositionMs = boundaryTimeMs,
+                        activeSentenceId = sentence.id,
+                        activePhraseId = phrase.id,
+                        activeWordId = null,
                         isPlaying = false,
                         isPlaybackRequested = false,
                         selectedWaveformMarker = validMarker,
@@ -1625,6 +1730,26 @@ class PracticeViewModel(
         }
     }
 
+    private fun armPhraseBoundarySeparation(
+        boundary: WaveformMarkerSelection.PhraseBoundary
+    ) {
+        val state = _uiState.value
+        if (state.isTimelineMutationPending) return
+        val validBoundary = PhraseBoundaryMarkers.normalize(
+            boundary,
+            state.activeSentencePhrases
+        )?.takeIf { it.isShared } ?: return
+        pausePlayback()
+        _uiState.update {
+            it.copy(
+                selectedWaveformMarker = validBoundary,
+                isWaveformBoundarySeparationArmed = true,
+                userMessage =
+                    "Desliza el intervalo a la izquierda o a la derecha para separarlo"
+            )
+        }
+    }
+
     private fun dragWaveformMarker(pointerFraction: Float) {
         if (_uiState.value.isTimelineMutationPending) return
         val marker = _uiState.value.selectedWaveformMarker ?: return
@@ -1677,6 +1802,34 @@ class PracticeViewModel(
             }
         }
         if (
+            marker is WaveformMarkerSelection.PhraseBoundary &&
+            marker.isShared &&
+            state.isWaveformBoundarySeparationArmed
+        ) {
+            val originalTimeMs = PhraseBoundaryMarkers.timeMs(
+                marker,
+                persistedPhrases
+            ) ?: return
+            if (requestedTimeMs != originalTimeMs) {
+                marker = if (requestedTimeMs < originalTimeMs) {
+                    WaveformMarkerSelection.PhraseBoundary(
+                        endingPhraseId = marker.endingPhraseId
+                    )
+                } else {
+                    WaveformMarkerSelection.PhraseBoundary(
+                        startingPhraseId = marker.startingPhraseId
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        selectedWaveformMarker = marker,
+                        isWaveformBoundarySeparationArmed = false
+                    )
+                }
+                state = _uiState.value
+            }
+        }
+        if (
             marker is WaveformMarkerSelection.WordBoundary &&
             marker.isShared &&
             state.isWaveformBoundarySeparationArmed
@@ -1713,6 +1866,11 @@ class PracticeViewModel(
                 visibleWindowDuration
             )
             is WaveformMarkerSelection.WordBoundary -> snapWordBoundaryTime(
+                marker,
+                boundedTimeMs,
+                visibleWindowDuration
+            )
+            is WaveformMarkerSelection.PhraseBoundary -> snapPhraseBoundaryTime(
                 marker,
                 boundedTimeMs,
                 visibleWindowDuration
@@ -1762,6 +1920,27 @@ class PracticeViewModel(
                             currentPositionMs = timeMs,
                             waveformCursorPositionMs = timeMs,
                             activeWordId = marker.focusWordId,
+                            isDraggingWaveformMarker = true
+                        )
+                    )
+                }
+            }
+            is WaveformMarkerSelection.PhraseBoundary -> {
+                cursorBoundaryTimeMs = timeMs
+                _uiState.update { currentState ->
+                    val previewPhrases = currentState.phrases.map { phrase ->
+                        when (phrase.id) {
+                            marker.endingPhraseId -> phrase.copy(endTimeMs = timeMs)
+                            marker.startingPhraseId -> phrase.copy(startTimeMs = timeMs)
+                            else -> phrase
+                        }
+                    }
+                    deriveState(
+                        currentState.copy(
+                            phrases = previewPhrases,
+                            currentPositionMs = timeMs,
+                            waveformCursorPositionMs = timeMs,
+                            activePhraseId = marker.focusPhraseId,
                             isDraggingWaveformMarker = true
                         )
                     )
@@ -1849,6 +2028,7 @@ class PracticeViewModel(
                                         validateMarkerSelection(
                                             marker,
                                             persistedSentences,
+                                            persistedPhrases,
                                             persistedWords
                                         ),
                                     isTimelineMutationPending = false
@@ -1868,7 +2048,104 @@ class PracticeViewModel(
                     shouldShowMinimumDistanceMessage
                 )
             }
+            is WaveformMarkerSelection.PhraseBoundary -> {
+                commitPhraseBoundaryDrag(
+                    marker,
+                    state,
+                    shouldShowMinimumDistanceMessage
+                )
+            }
             null -> _uiState.update { it.copy(isDraggingWaveformMarker = false) }
+        }
+    }
+
+    private fun commitPhraseBoundaryDrag(
+        marker: WaveformMarkerSelection.PhraseBoundary,
+        state: PracticeUiState,
+        shouldShowMinimumDistanceMessage: Boolean
+    ) {
+        val boundaryTimeMs = PhraseBoundaryMarkers.timeMs(marker, state.phrases)
+        if (boundaryTimeMs == null) {
+            _uiState.update {
+                deriveState(
+                    it.copy(
+                        phrases = persistedPhrases,
+                        isDraggingWaveformMarker = false
+                    )
+                )
+            }
+            return
+        }
+        val focusPhrase = persistedPhrases.firstOrNull {
+            it.id == marker.focusPhraseId
+        } ?: return
+        val sentencePhrases = PhraseTimeline.phrasesForSentence(
+            persistedPhrases,
+            focusPhrase.sentenceId
+        )
+        val expectedSentenceStartId = marker.startingPhraseId?.takeIf {
+            sentencePhrases.firstOrNull()?.id == it
+        }?.let { focusPhrase.sentenceId }
+        val expectedSentenceEndId = marker.endingPhraseId?.takeIf {
+            sentencePhrases.lastOrNull()?.id == it
+        }?.let { focusPhrase.sentenceId }
+        pausePlayback()
+        pendingPhraseBoundaryReset = PhraseBoundaryResetTarget(
+            endingPhraseId = marker.endingPhraseId,
+            startingPhraseId = marker.startingPhraseId,
+            boundaryTimeMs = boundaryTimeMs,
+            expectedSentenceStartId = expectedSentenceStartId,
+            expectedSentenceEndId = expectedSentenceEndId
+        )
+        audioPlayer.setTimelineMutationPending(true)
+        _uiState.update {
+            it.copy(
+                isDraggingWaveformMarker = false,
+                isTimelineMutationPending = true
+            )
+        }
+        viewModelScope.launch {
+            val updated = runCatching {
+                when {
+                    marker.isShared -> repository.movePhraseBoundary(
+                        endingPhraseId = requireNotNull(marker.endingPhraseId),
+                        startingPhraseId = requireNotNull(marker.startingPhraseId),
+                        timeMs = boundaryTimeMs
+                    )
+                    marker.endingPhraseId != null -> repository.movePhraseEnd(
+                        phraseId = marker.endingPhraseId,
+                        timeMs = boundaryTimeMs
+                    )
+                    else -> repository.movePhraseStart(
+                        phraseId = requireNotNull(marker.startingPhraseId),
+                        timeMs = boundaryTimeMs
+                    )
+                }
+            }.getOrDefault(false)
+            if (!updated) {
+                pendingPhraseBoundaryReset = null
+                playAfterTimelineMutation = false
+                audioPlayer.setTimelineMutationPending(false)
+                _uiState.update {
+                    deriveState(
+                        it.copy(
+                            phrases = persistedPhrases,
+                            selectedWaveformMarker = validateMarkerSelection(
+                                marker,
+                                persistedSentences,
+                                persistedPhrases,
+                                persistedWords
+                            ),
+                            isTimelineMutationPending = false
+                        )
+                    )
+                }
+            }
+        }
+        if (shouldShowMinimumDistanceMessage) {
+            showMinimumIntervalDistanceMessage(
+                minimumDurationMs = SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS
+            )
         }
     }
 
@@ -1890,10 +2167,33 @@ class PracticeViewModel(
             return
         }
         pausePlayback()
+        val focusWord = persistedWords.firstOrNull { it.id == marker.focusWordId }
+            ?: return
+        val phrase = persistedPhrases.firstOrNull { it.id == focusWord.phraseId }
+            ?: return
+        val phraseWords = WordTimeline.wordsForPhrase(persistedWords, phrase.id)
+        val sentencePhrases = PhraseTimeline.phrasesForSentence(
+            persistedPhrases,
+            phrase.sentenceId
+        )
+        val propagatesStart = marker.startingWordId?.let {
+            phraseWords.firstOrNull()?.id == it
+        } == true
+        val propagatesEnd = marker.endingWordId?.let {
+            phraseWords.lastOrNull()?.id == it
+        } == true
         pendingWordBoundaryReset = WordBoundaryResetTarget(
             endingWordId = marker.endingWordId,
             startingWordId = marker.startingWordId,
-            boundaryTimeMs = boundaryTimeMs
+            boundaryTimeMs = boundaryTimeMs,
+            expectedPhraseStartId = phrase.id.takeIf { propagatesStart },
+            expectedPhraseEndId = phrase.id.takeIf { propagatesEnd },
+            expectedSentenceStartId = phrase.sentenceId.takeIf {
+                propagatesStart && sentencePhrases.firstOrNull()?.id == phrase.id
+            },
+            expectedSentenceEndId = phrase.sentenceId.takeIf {
+                propagatesEnd && sentencePhrases.lastOrNull()?.id == phrase.id
+            }
         )
         audioPlayer.setTimelineMutationPending(true)
         _uiState.update {
@@ -1931,6 +2231,7 @@ class PracticeViewModel(
                             selectedWaveformMarker = validateMarkerSelection(
                                 marker,
                                 persistedSentences,
+                                persistedPhrases,
                                 persistedWords
                             ),
                             isTimelineMutationPending = false
@@ -2005,6 +2306,37 @@ class PracticeViewModel(
         } ?: requestedTimeMs
     }
 
+    private fun snapPhraseBoundaryTime(
+        marker: WaveformMarkerSelection.PhraseBoundary,
+        requestedTimeMs: Long,
+        visibleWindowDurationMs: Long
+    ): Long {
+        if (marker.isShared) return requestedTimeMs
+        val phrases = marker.focusPhraseId.let { phraseId ->
+            val sentenceId = persistedPhrases.firstOrNull {
+                it.id == phraseId
+            }?.sentenceId ?: return requestedTimeMs
+            PhraseTimeline.phrasesForSentence(persistedPhrases, sentenceId)
+        }
+        val toleranceMs = SentenceTimingPolicy.boundarySnapToleranceMs(
+            visibleWindowDurationMs
+        )
+        val targetTimeMs = when {
+            marker.endingPhraseId != null -> {
+                val index = phrases.indexOfFirst { it.id == marker.endingPhraseId }
+                phrases.getOrNull(index + 1)?.startTimeMs
+            }
+            marker.startingPhraseId != null -> {
+                val index = phrases.indexOfFirst { it.id == marker.startingPhraseId }
+                phrases.getOrNull(index - 1)?.endTimeMs
+            }
+            else -> null
+        }
+        return targetTimeMs?.takeIf {
+            abs(requestedTimeMs - it) <= toleranceMs
+        } ?: requestedTimeMs
+    }
+
     private fun updateMarkerAutoScroll() {
         val direction = when {
             markerAutoScrollDirection < 0 &&
@@ -2056,7 +2388,12 @@ class PracticeViewModel(
         val state = _uiState.value
         val marker = state.selectedWaveformMarker ?: return false
         val bounds = markerBounds(marker) ?: return false
-        val markerTimeMs = markerTime(marker, state.sentences, state.words) ?: return false
+        val markerTimeMs = markerTime(
+            marker,
+            state.sentences,
+            state.phrases,
+            state.words
+        ) ?: return false
         val visibleWindowDuration = state.waveformWindowMs.coerceAtLeast(1L)
         val minimumStart = WaveformViewport.minimumStart(visibleWindowDuration)
         val maximumStart = WaveformViewport.maximumStart(
@@ -2076,7 +2413,7 @@ class PracticeViewModel(
         return when (marker) {
             WaveformMarkerSelection.PlaybackCursor -> 0L.._uiState.value.durationMs
             is WaveformMarkerSelection.SentenceBoundary -> {
-                when {
+                val baseBounds = when {
                     marker.isShared -> SentenceTimeline.boundaryBounds(
                         sentences = persistedSentences,
                         leftSentenceId = requireNotNull(marker.endingSentenceId),
@@ -2105,6 +2442,82 @@ class PracticeViewModel(
                             SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS
                     )
                 }
+                val minimum = marker.endingSentenceId?.let {
+                    minimumSentenceEndTime(it)
+                }
+                val maximum = marker.startingSentenceId?.let {
+                    maximumSentenceStartTime(it)
+                }
+                constrainBounds(baseBounds, minimum, maximum)
+            }
+            is WaveformMarkerSelection.PhraseBoundary -> {
+                val phrase = persistedPhrases.firstOrNull {
+                    it.id == marker.focusPhraseId
+                } ?: return null
+                val sentence = persistedSentences.firstOrNull {
+                    it.id == phrase.sentenceId
+                } ?: return null
+                val phrases = PhraseTimeline.phrasesForSentence(
+                    persistedPhrases,
+                    sentence.id
+                )
+                val sentenceIndex = persistedSentences.indexOfFirst {
+                    it.id == sentence.id
+                }
+                val outerMinimum = persistedSentences.getOrNull(sentenceIndex - 1)
+                    ?.endTimeMs ?: 0L
+                val outerMaximum = persistedSentences.getOrNull(sentenceIndex + 1)
+                    ?.startTimeMs ?: _uiState.value.durationMs
+                val baseBounds = when {
+                    marker.isShared -> PhraseTimeline.sharedBoundaryBounds(
+                        phrases = phrases,
+                        endingPhraseId = requireNotNull(marker.endingPhraseId),
+                        startingPhraseId = requireNotNull(marker.startingPhraseId),
+                        minimumPhraseDurationMs =
+                            SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS
+                    )
+                    marker.endingPhraseId != null -> PhraseTimeline.endBoundaryBounds(
+                        phrases = phrases,
+                        phraseId = marker.endingPhraseId,
+                        outerMaximumTimeMs = outerMaximum,
+                        minimumPhraseDurationMs =
+                            SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS
+                    )
+                    else -> PhraseTimeline.startBoundaryBounds(
+                        phrases = phrases,
+                        phraseId = requireNotNull(marker.startingPhraseId),
+                        outerMinimumTimeMs = outerMinimum,
+                        minimumPhraseDurationMs =
+                            SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS
+                    )
+                }
+                val minimum = marker.endingPhraseId?.let { phraseId ->
+                    minimumPhraseEndTime(phraseId)?.let { phraseMinimum ->
+                        maxOf(
+                            phraseMinimum,
+                            if (phrases.lastOrNull()?.id == phraseId) {
+                                sentence.startTimeMs +
+                                    SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS
+                            } else {
+                                Long.MIN_VALUE
+                            }
+                        )
+                    }
+                }
+                val maximum = marker.startingPhraseId?.let { phraseId ->
+                    maximumPhraseStartTime(phraseId)?.let { phraseMaximum ->
+                        minOf(
+                            phraseMaximum,
+                            if (phrases.firstOrNull()?.id == phraseId) {
+                                sentence.endTimeMs -
+                                    SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS
+                            } else {
+                                Long.MAX_VALUE
+                            }
+                        )
+                    }
+                }
+                constrainBounds(baseBounds, minimum, maximum)
             }
             is WaveformMarkerSelection.WordBoundary -> {
                 val wordId = marker.focusWordId
@@ -2117,6 +2530,25 @@ class PracticeViewModel(
                     persistedWords,
                     phrase.id
                 )
+                val sentence = persistedSentences.firstOrNull {
+                    it.id == phrase.sentenceId
+                } ?: return null
+                val phrases = PhraseTimeline.phrasesForSentence(
+                    persistedPhrases,
+                    sentence.id
+                )
+                val phraseIndex = phrases.indexOfFirst { it.id == phrase.id }
+                val sentenceIndex = persistedSentences.indexOfFirst {
+                    it.id == sentence.id
+                }
+                val outerMinimum = phrases.getOrNull(phraseIndex - 1)?.endTimeMs
+                    ?: persistedSentences.getOrNull(sentenceIndex - 1)?.endTimeMs
+                    ?: 0L
+                val outerMaximum = phrases.getOrNull(phraseIndex + 1)?.startTimeMs
+                    ?: persistedSentences.getOrNull(sentenceIndex + 1)?.startTimeMs
+                    ?: _uiState.value.durationMs
+                val isFirstPhrase = phraseIndex == 0
+                val isLastPhrase = phraseIndex == phrases.lastIndex
                 when {
                     marker.isShared -> WordTimeline.sharedBoundaryBounds(
                         words = words,
@@ -2128,25 +2560,111 @@ class PracticeViewModel(
                     marker.endingWordId != null -> WordTimeline.endBoundaryBounds(
                         words = words,
                         wordId = marker.endingWordId,
-                        phraseEndTimeMs = phrase.endTimeMs,
+                        outerMaximumTimeMs = outerMaximum,
                         minimumWordDurationMs =
-                            SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
+                            SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS,
+                        parentMinimumEndTimeMs = maxOf(
+                            phrase.startTimeMs +
+                                SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS,
+                            if (isLastPhrase) {
+                                sentence.startTimeMs +
+                                    SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS
+                            } else {
+                                Long.MIN_VALUE
+                            }
+                        )
                     )
                     else -> WordTimeline.startBoundaryBounds(
                         words = words,
                         wordId = requireNotNull(marker.startingWordId),
-                        phraseStartTimeMs = phrase.startTimeMs,
+                        outerMinimumTimeMs = outerMinimum,
                         minimumWordDurationMs =
-                            SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
+                            SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS,
+                        parentMaximumStartTimeMs = minOf(
+                            phrase.endTimeMs -
+                                SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS,
+                            if (isFirstPhrase) {
+                                sentence.endTimeMs -
+                                    SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS
+                            } else {
+                                Long.MAX_VALUE
+                            }
+                        )
                     )
                 }
             }
         }
     }
 
+    private fun minimumSentenceEndTime(sentenceId: Long): Long? {
+        val sentence = persistedSentences.firstOrNull { it.id == sentenceId }
+            ?: return null
+        val phrases = PhraseTimeline.phrasesForSentence(persistedPhrases, sentence.id)
+        val edgePhrase = phrases.lastOrNull()
+        return listOfNotNull(
+            sentence.startTimeMs + SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS,
+            phrases.dropLast(1).maxOfOrNull { it.endTimeMs },
+            edgePhrase?.let { minimumPhraseEndTime(it.id) }
+        ).max()
+    }
+
+    private fun maximumSentenceStartTime(sentenceId: Long): Long? {
+        val sentence = persistedSentences.firstOrNull { it.id == sentenceId }
+            ?: return null
+        val phrases = PhraseTimeline.phrasesForSentence(persistedPhrases, sentence.id)
+        val edgePhrase = phrases.firstOrNull()
+        return listOfNotNull(
+            sentence.endTimeMs - SentenceTimingPolicy.MINIMUM_SENTENCE_DURATION_MS,
+            phrases.drop(1).minOfOrNull { it.startTimeMs },
+            edgePhrase?.let { maximumPhraseStartTime(it.id) }
+        ).min()
+    }
+
+    private fun minimumPhraseEndTime(phraseId: Long): Long? {
+        val phrase = persistedPhrases.firstOrNull { it.id == phraseId } ?: return null
+        val words = WordTimeline.wordsForPhrase(persistedWords, phrase.id)
+        val edgeWord = words.lastOrNull()
+        return listOfNotNull(
+            phrase.startTimeMs + SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS,
+            words.dropLast(1).maxOfOrNull { it.endTimeMs },
+            edgeWord?.let {
+                it.startTimeMs + SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
+            }
+        ).max()
+    }
+
+    private fun maximumPhraseStartTime(phraseId: Long): Long? {
+        val phrase = persistedPhrases.firstOrNull { it.id == phraseId } ?: return null
+        val words = WordTimeline.wordsForPhrase(persistedWords, phrase.id)
+        val edgeWord = words.firstOrNull()
+        return listOfNotNull(
+            phrase.endTimeMs - SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS,
+            words.drop(1).minOfOrNull { it.startTimeMs },
+            edgeWord?.let {
+                it.endTimeMs - SentenceTimingPolicy.MINIMUM_WORD_DURATION_MS
+            }
+        ).min()
+    }
+
+    private fun constrainBounds(
+        bounds: LongRange?,
+        minimum: Long?,
+        maximum: Long?
+    ): LongRange? {
+        bounds ?: return null
+        val constrainedMinimum = maxOf(bounds.first, minimum ?: Long.MIN_VALUE)
+        val constrainedMaximum = minOf(bounds.last, maximum ?: Long.MAX_VALUE)
+        return if (constrainedMinimum > constrainedMaximum) {
+            null
+        } else {
+            constrainedMinimum..constrainedMaximum
+        }
+    }
+
     private fun markerTime(
         marker: WaveformMarkerSelection,
         sentences: List<Sentence>,
+        phrases: List<Phrase>,
         words: List<AudioWord>
     ): Long? = when (marker) {
         WaveformMarkerSelection.PlaybackCursor -> _uiState.value.currentPositionMs
@@ -2156,11 +2674,15 @@ class PracticeViewModel(
         is WaveformMarkerSelection.WordBoundary -> {
             WordBoundaryMarkers.timeMs(marker, words)
         }
+        is WaveformMarkerSelection.PhraseBoundary -> {
+            PhraseBoundaryMarkers.timeMs(marker, phrases)
+        }
     }
 
     private fun validateMarkerSelection(
         marker: WaveformMarkerSelection?,
         sentences: List<Sentence>,
+        phrases: List<Phrase>,
         words: List<AudioWord>
     ): WaveformMarkerSelection? = when (marker) {
         is WaveformMarkerSelection.SentenceBoundary -> {
@@ -2174,12 +2696,21 @@ class PracticeViewModel(
                 WordTimeline.wordsForPhrase(words, word.phraseId)
             )
         }
+        is WaveformMarkerSelection.PhraseBoundary -> {
+            val phrase = phrases.firstOrNull { it.id == marker.focusPhraseId }
+                ?: return null
+            PhraseBoundaryMarkers.normalize(
+                marker,
+                PhraseTimeline.phrasesForSentence(phrases, phrase.sentenceId)
+            )
+        }
         else -> marker
     }
 
     private fun selectedMarkerTime(
         marker: WaveformMarkerSelection?,
         sentences: List<Sentence>,
+        phrases: List<Phrase>,
         words: List<AudioWord>
     ): Long? = when (marker) {
         is WaveformMarkerSelection.SentenceBoundary -> {
@@ -2187,6 +2718,9 @@ class PracticeViewModel(
         }
         is WaveformMarkerSelection.WordBoundary -> {
             WordBoundaryMarkers.timeMs(marker, words)
+        }
+        is WaveformMarkerSelection.PhraseBoundary -> {
+            PhraseBoundaryMarkers.timeMs(marker, phrases)
         }
         else -> null
     }
@@ -2317,7 +2851,10 @@ class PracticeViewModel(
             canPlayNext = state.isPrepared &&
                 !state.isTimelineMutationPending &&
                 nextPlaybackTarget != null,
-            isWaveformBoundarySeparationArmed = false,
+            isWaveformBoundarySeparationArmed =
+                state.isWaveformBoundarySeparationArmed &&
+                    (state.selectedWaveformMarker as?
+                        WaveformMarkerSelection.PhraseBoundary)?.isShared == true,
             canNavigatePreviousParent = parentIndex > 0,
             canNavigateNextParent = parentIndex >= 0 && parentIndex < state.sentences.lastIndex
         )
@@ -2388,6 +2925,7 @@ class PracticeViewModel(
         selectedMarkerTime(
             state.selectedWaveformMarker,
             state.sentences,
+            state.phrases,
             state.words
         )?.let { return it }
         return cursorBoundaryTimeMs ?: state.currentPositionMs
@@ -2415,11 +2953,13 @@ class PracticeViewModel(
         waveformRegionSelectionId = null
         cursorBoundaryTimeMs = null
         pendingPlaybackReset = null
+        pendingPhraseBoundaryReset = null
         pendingWordBoundaryReset = null
         playAfterTimelineMutation = false
         audioPlayer.setTimelineMutationPending(false)
         markerDragWasClamped = false
         persistedSentences = emptyList()
+        persistedPhrases = emptyList()
         persistedWords = emptyList()
         isWaveformViewportManuallyPositioned = false
         audioPlayer.release()

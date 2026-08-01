@@ -71,28 +71,37 @@ object WordTimeline {
     fun startBoundaryBounds(
         words: List<AudioWord>,
         wordId: Long,
-        phraseStartTimeMs: Long,
-        minimumWordDurationMs: Long
+        outerMinimumTimeMs: Long,
+        minimumWordDurationMs: Long,
+        parentMaximumStartTimeMs: Long = Long.MAX_VALUE
     ): LongRange? {
         val index = words.indexOfFirst { it.id == wordId }
         if (index < 0) return null
         val word = words[index]
-        val minimum = words.getOrNull(index - 1)?.endTimeMs ?: phraseStartTimeMs
-        val maximum = word.endTimeMs - minimumWordDurationMs
+        val minimum = words.getOrNull(index - 1)?.endTimeMs ?: outerMinimumTimeMs
+        val maximum = minOf(
+            word.endTimeMs - minimumWordDurationMs,
+            parentMaximumStartTimeMs
+        )
         return if (minimum > maximum) null else minimum..maximum
     }
 
     fun endBoundaryBounds(
         words: List<AudioWord>,
         wordId: Long,
-        phraseEndTimeMs: Long,
-        minimumWordDurationMs: Long
+        outerMaximumTimeMs: Long,
+        minimumWordDurationMs: Long,
+        parentMinimumEndTimeMs: Long = Long.MIN_VALUE
     ): LongRange? {
         val index = words.indexOfFirst { it.id == wordId }
         if (index < 0) return null
         val word = words[index]
-        val minimum = word.startTimeMs + minimumWordDurationMs
-        val maximum = words.getOrNull(index + 1)?.startTimeMs ?: phraseEndTimeMs
+        val minimum = maxOf(
+            word.startTimeMs + minimumWordDurationMs,
+            parentMinimumEndTimeMs
+        )
+        val maximum = words.getOrNull(index + 1)?.startTimeMs
+            ?: outerMaximumTimeMs
         return if (minimum > maximum) null else minimum..maximum
     }
 

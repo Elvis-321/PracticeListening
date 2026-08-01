@@ -26,6 +26,9 @@ sealed interface PracticeAction {
     data class SeparateSentenceBoundary(
         val boundary: WaveformMarkerSelection.SentenceBoundary
     ) : PracticeAction
+    data class SeparatePhraseBoundary(
+        val boundary: WaveformMarkerSelection.PhraseBoundary
+    ) : PracticeAction
     data class SeparateWordBoundary(
         val boundary: WaveformMarkerSelection.WordBoundary
     ) : PracticeAction
