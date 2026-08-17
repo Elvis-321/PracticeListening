@@ -42,6 +42,15 @@ class PracticeRepository(
         )
     }
 
+    suspend fun splitPhrase(phraseId: Long, splitTimeMs: Long): Boolean {
+        return dao.splitPhrase(
+            phraseId = phraseId,
+            splitTimeMs = splitTimeMs,
+            minimumPhraseDurationMs =
+                SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS
+        )
+    }
+
     suspend fun moveSentenceBoundary(
         leftSentenceId: Long,
         rightSentenceId: Long,

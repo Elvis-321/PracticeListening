@@ -688,6 +688,78 @@ interface ListeningContentDao {
         restoreShiftedSentencePositions(contentId)
     }
 
+    @Query(
+        "UPDATE phrases SET position = -position - 1 " +
+            "WHERE sentenceId = :sentenceId AND position > :position"
+    )
+    suspend fun markPhrasePositionsForShift(sentenceId: Long, position: Int)
+
+    @Query(
+        "UPDATE phrases SET position = -position " +
+            "WHERE sentenceId = :sentenceId AND position < 0"
+    )
+    suspend fun restoreShiftedPhrasePositions(sentenceId: Long)
+
+    suspend fun shiftPhrasePositions(sentenceId: Long, position: Int) {
+        markPhrasePositionsForShift(sentenceId, position)
+        restoreShiftedPhrasePositions(sentenceId)
+    }
+
+    @Transaction
+    suspend fun splitPhrase(
+        phraseId: Long,
+        splitTimeMs: Long,
+        minimumPhraseDurationMs: Long
+    ): Boolean {
+        val phrase = getPhrase(phraseId) ?: return false
+        val leftDurationMs = splitTimeMs - phrase.startTimeMs
+        val rightDurationMs = phrase.endTimeMs - splitTimeMs
+        if (
+            leftDurationMs < minimumPhraseDurationMs ||
+            rightDurationMs < minimumPhraseDurationMs
+        ) {
+            return false
+        }
+
+        val words = getWords(phrase.id)
+        if (
+            words.any {
+                it.startTimeMs < splitTimeMs && it.endTimeMs > splitTimeMs
+            }
+        ) {
+            return false
+        }
+
+        val originalEndTimeMs = phrase.endTimeMs
+        updatePhraseEndValue(phrase.id, splitTimeMs)
+        shiftPhrasePositions(phrase.sentenceId, phrase.position)
+        val rightPhraseId = insertPhrase(
+            phrase.copy(
+                id = 0,
+                startTimeMs = splitTimeMs,
+                endTimeMs = originalEndTimeMs,
+                position = phrase.position + 1
+            )
+        )
+
+        val leftWords = words.filter { it.endTimeMs <= splitTimeMs }
+        val rightWords = words.filter { it.startTimeMs >= splitTimeMs }
+        leftWords.forEachIndexed { index, word ->
+            if (word.position != index) {
+                updateWord(word.copy(position = index))
+            }
+        }
+        rightWords.forEachIndexed { index, word ->
+            updateWord(
+                word.copy(
+                    phraseId = rightPhraseId,
+                    position = index
+                )
+            )
+        }
+        return true
+    }
+
     @Transaction
     suspend fun splitSentence(
         contentId: Long,

@@ -46,6 +46,7 @@ sealed interface PracticeAction {
         val isHighlighted: Boolean
     ) : PracticeAction
     data object SplitCurrentSentence : PracticeAction
+    data object SplitCurrentPhrase : PracticeAction
     data class ChangeWaveformZoom(
         val windowDurationMs: Long,
         val anchorProgress: Float,

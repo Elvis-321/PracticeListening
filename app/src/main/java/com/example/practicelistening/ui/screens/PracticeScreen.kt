@@ -560,15 +560,27 @@ fun PracticeScreen(
                         }
                     )
                     IconButton(
-                        enabled = state.practiceLevel == PracticeLevel.Sentence &&
+                        enabled = state.practiceLevel != PracticeLevel.Word &&
                             !state.isTimelineMutationPending,
                         onClick = {
-                            onAction(PracticeAction.SplitCurrentSentence)
+                            when (state.practiceLevel) {
+                                PracticeLevel.Sentence -> {
+                                    onAction(PracticeAction.SplitCurrentSentence)
+                                }
+                                PracticeLevel.Phrase -> {
+                                    onAction(PracticeAction.SplitCurrentPhrase)
+                                }
+                                PracticeLevel.Word -> Unit
+                            }
                         }
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
-                            contentDescription = "Añadir oración"
+                            contentDescription = when (state.practiceLevel) {
+                                PracticeLevel.Sentence -> "Añadir oración"
+                                PracticeLevel.Phrase -> "Añadir frase"
+                                PracticeLevel.Word -> "Añadir intervalo"
+                            }
                         )
                     }
                 }

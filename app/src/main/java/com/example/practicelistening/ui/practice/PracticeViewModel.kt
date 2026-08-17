@@ -49,6 +49,7 @@ class PracticeViewModel(
     private var cursorBoundaryTimeMs: Long? = null
     private var pendingPlaybackReset: PlaybackResetTarget? = null
     private var pendingPhraseBoundaryReset: PhraseBoundaryResetTarget? = null
+    private var pendingPhraseSplitReset: PhraseSplitResetTarget? = null
     private var pendingWordBoundaryReset: WordBoundaryResetTarget? = null
     private var isUserSeeking = false
     private var resumeAfterUserSeek = false
@@ -81,6 +82,7 @@ class PracticeViewModel(
             cursorBoundaryTimeMs = null
             pendingPlaybackReset = null
             pendingPhraseBoundaryReset = null
+            pendingPhraseSplitReset = null
             pendingWordBoundaryReset = null
             playAfterTimelineMutation = false
             isUserSeeking = false
@@ -159,6 +161,7 @@ class PracticeViewModel(
             }
             is PracticeAction.SaveSentenceDetails -> saveSentenceDetails(action)
             PracticeAction.SplitCurrentSentence -> splitCurrentSentence()
+            PracticeAction.SplitCurrentPhrase -> splitCurrentPhrase()
             is PracticeAction.ChangeWaveformZoom -> changeWaveformZoom(action)
             is PracticeAction.PanWaveform -> {
                 panWaveform(action.pointerDeltaFraction)
@@ -211,6 +214,9 @@ class PracticeViewModel(
                 val phraseBoundaryResetTarget = pendingPhraseBoundaryReset
                 val phraseBoundaryResetPhrase = phraseBoundaryResetTarget
                     ?.resolve(practice.phrases, practice.sentences)
+                val phraseSplitResetTarget = pendingPhraseSplitReset
+                val phraseSplitResetPhrase = phraseSplitResetTarget
+                    ?.resolve(practice.phrases)
                 audioPlayer.setNavigationSentenceIds(
                     _uiState.value.sentenceFilter
                         .apply(practice.sentences)
@@ -284,6 +290,15 @@ class PracticeViewModel(
                         target = wordBoundaryResetTarget
                     )
                 } else if (
+                    phraseSplitResetTarget != null &&
+                    phraseSplitResetPhrase != null
+                ) {
+                    pendingPhraseSplitReset = null
+                    resetPlaybackAfterPhraseSplit(
+                        phrase = phraseSplitResetPhrase,
+                        target = phraseSplitResetTarget
+                    )
+                } else if (
                     phraseBoundaryResetTarget != null &&
                     phraseBoundaryResetPhrase != null
                 ) {
@@ -324,16 +339,13 @@ class PracticeViewModel(
                     waveformRegionSelectionId = null
                 }
                 if (
-                    playerState.isPlaying ||
-                    (
-                        waveformRegionSelectionId == null &&
-                            _uiState.value.selectedWaveformMarker !is
-                            WaveformMarkerSelection.SentenceBoundary &&
-                            _uiState.value.selectedWaveformMarker !is
-                            WaveformMarkerSelection.PhraseBoundary &&
-                            _uiState.value.selectedWaveformMarker !is
-                            WaveformMarkerSelection.WordBoundary
-                        )
+                    shouldFollowPlayerSentenceFocus(
+                        isPlaying = playerState.isPlaying,
+                        isUserSeeking = isUserSeeking,
+                        cursorBoundaryTimeMs = cursorBoundaryTimeMs,
+                        waveformRegionSelectionId = waveformRegionSelectionId,
+                        selectedMarker = _uiState.value.selectedWaveformMarker
+                    )
                 ) {
                     playerState.activeSentenceId?.let { focusedSentenceId = it }
                 }
@@ -1396,6 +1408,21 @@ class PracticeViewModel(
         )
     }
 
+    private fun resetPlaybackAfterPhraseSplit(
+        phrase: Phrase,
+        target: PhraseSplitResetTarget
+    ) {
+        playAfterTimelineMutation = false
+        audioPlayer.setTimelineMutationPending(false)
+        _uiState.update { it.copy(isTimelineMutationPending = false) }
+        moveToPhrase(
+            phrase = phrase,
+            shouldPlay = false,
+            playbackStartMs = target.splitTimeMs,
+            selectedMarker = WaveformMarkerSelection.PlaybackCursor
+        )
+    }
+
     private fun previewSeek(positionMs: Long) {
         val state = _uiState.value
         if (!state.isPrepared) return
@@ -1485,6 +1512,67 @@ class PracticeViewModel(
                 audioPlayer.setTimelineMutationPending(false)
                 _uiState.update { it.copy(isTimelineMutationPending = false) }
                 showMinimumIntervalDistanceMessage()
+            }
+        }
+    }
+
+    private fun splitCurrentPhrase() {
+        val state = _uiState.value
+        if (
+            state.practiceLevel != PracticeLevel.Phrase ||
+            state.isTimelineMutationPending
+        ) {
+            return
+        }
+        val splitTimeMs = state.currentPositionMs
+        val phrase = state.activeSentencePhrases.firstOrNull {
+            splitTimeMs > it.startTimeMs && splitTimeMs < it.endTimeMs
+        }
+        if (
+            phrase == null ||
+            splitTimeMs - phrase.startTimeMs <
+            SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS ||
+            phrase.endTimeMs - splitTimeMs <
+            SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS
+        ) {
+            showMinimumIntervalDistanceMessage(
+                minimumDurationMs = SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS
+            )
+            return
+        }
+
+        stopMarkerAutoScroll()
+        pausePlayback()
+        pendingPhraseSplitReset = PhraseSplitResetTarget(
+            leftPhraseId = phrase.id,
+            splitTimeMs = splitTimeMs,
+            originalEndTimeMs = phrase.endTimeMs
+        )
+        audioPlayer.setTimelineMutationPending(true)
+        waveformRegionSelectionId = null
+        focusedSentenceId = phrase.sentenceId
+        focusedPhraseId = phrase.id
+        focusedWordId = null
+        cursorBoundaryTimeMs = null
+        _uiState.update {
+            deriveState(
+                it.copy(
+                    selectedWaveformMarker = WaveformMarkerSelection.PlaybackCursor,
+                    isDraggingWaveformMarker = false,
+                    isTimelineMutationPending = true
+                )
+            )
+        }
+        viewModelScope.launch {
+            val split = repository.splitPhrase(phrase.id, splitTimeMs)
+            if (!split) {
+                pendingPhraseSplitReset = null
+                playAfterTimelineMutation = false
+                audioPlayer.setTimelineMutationPending(false)
+                _uiState.update { it.copy(isTimelineMutationPending = false) }
+                showMinimumIntervalDistanceMessage(
+                    minimumDurationMs = SentenceTimingPolicy.MINIMUM_PHRASE_DURATION_MS
+                )
             }
         }
     }
@@ -2954,6 +3042,7 @@ class PracticeViewModel(
         cursorBoundaryTimeMs = null
         pendingPlaybackReset = null
         pendingPhraseBoundaryReset = null
+        pendingPhraseSplitReset = null
         pendingWordBoundaryReset = null
         playAfterTimelineMutation = false
         audioPlayer.setTimelineMutationPending(false)
@@ -2978,6 +3067,26 @@ class PracticeViewModel(
         private const val AUTO_SCROLL_WINDOWS_PER_SECOND = 0.35f
         private const val AUTO_SCROLL_FRAME_MS = 16L
     }
+}
+
+internal fun shouldFollowPlayerSentenceFocus(
+    isPlaying: Boolean,
+    isUserSeeking: Boolean,
+    cursorBoundaryTimeMs: Long?,
+    waveformRegionSelectionId: Long?,
+    selectedMarker: WaveformMarkerSelection?
+): Boolean {
+    if (isPlaying) return true
+    if (
+        isUserSeeking ||
+        cursorBoundaryTimeMs != null ||
+        waveformRegionSelectionId != null
+    ) {
+        return false
+    }
+    return selectedMarker !is WaveformMarkerSelection.SentenceBoundary &&
+        selectedMarker !is WaveformMarkerSelection.PhraseBoundary &&
+        selectedMarker !is WaveformMarkerSelection.WordBoundary
 }
 
 class PracticeViewModelFactory(

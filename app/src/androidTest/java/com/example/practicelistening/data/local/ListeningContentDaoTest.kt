@@ -379,6 +379,77 @@ class ListeningContentDaoTest {
     }
 
     @Test
+    fun splitPhrase_createsRightPhraseAndDistributesWords() = runBlocking {
+        val contentId = dao.insertContent(
+            ListeningContentEntity(
+                title = "Prueba",
+                mediaUri = "file:///test.mp3",
+                mediaType = "AUDIO",
+                durationMs = 1_000L
+            )
+        )
+        val sentenceId = dao.insertSentence(
+            sentence(contentId, "Left right", "", false, 0L, 1_000L, 0)
+        )
+        val phraseId = dao.insertPhrase(
+            phrase(sentenceId, "Left right", 0L, 1_000L, 0)
+        )
+        dao.insertWords(
+            listOf(
+                word(phraseId, "Left", 100L, 400L, 0),
+                word(phraseId, "right", 600L, 900L, 1)
+            )
+        )
+
+        assertTrue(dao.splitPhrase(phraseId, 500L, 20L))
+
+        val sentence = dao.getSentence(sentenceId)
+        val phrases = dao.getPhrases(sentenceId)
+        assertEquals(0L, sentence?.startTimeMs)
+        assertEquals(1_000L, sentence?.endTimeMs)
+        assertEquals(2, phrases.size)
+        assertEquals(listOf(0, 1), phrases.map { it.position })
+        assertEquals(listOf(0L, 500L), phrases.map { it.startTimeMs })
+        assertEquals(listOf(500L, 1_000L), phrases.map { it.endTimeMs })
+        assertEquals(listOf("Left right", "Left right"), phrases.map {
+            it.transcriptionText
+        })
+        assertEquals(
+            listOf("Left"),
+            dao.getWords(phrases[0].id).map { it.transcriptionText }
+        )
+        assertEquals(
+            listOf("right"),
+            dao.getWords(phrases[1].id).map { it.transcriptionText }
+        )
+    }
+
+    @Test
+    fun splitPhrase_rejectsCursorInsideAWord() = runBlocking {
+        val contentId = dao.insertContent(
+            ListeningContentEntity(
+                title = "Prueba",
+                mediaUri = "file:///test.mp3",
+                mediaType = "AUDIO",
+                durationMs = 1_000L
+            )
+        )
+        val sentenceId = dao.insertSentence(
+            sentence(contentId, "Whole", "", false, 0L, 1_000L, 0)
+        )
+        val phraseId = dao.insertPhrase(
+            phrase(sentenceId, "Whole", 0L, 1_000L, 0)
+        )
+        dao.insertWords(listOf(word(phraseId, "Whole", 100L, 900L, 0)))
+
+        val split = dao.splitPhrase(phraseId, 500L, 20L)
+
+        assertEquals(false, split)
+        assertEquals(1, dao.getPhrases(sentenceId).size)
+        assertEquals(1, dao.getWords(phraseId).size)
+    }
+
+    @Test
     fun moveSentenceEnd_separatesItFromTheNextSentenceStart() = runBlocking {
         val contentId = dao.insertContent(
             ListeningContentEntity(
